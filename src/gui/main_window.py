@@ -217,6 +217,7 @@ class MainWindow(QMainWindow):
         dlg.exec()
         if changed:
             self._check_hub_updates()
+            self._game_selector.refresh()
             if self._appid is not None:     # its handler may have changed
                 self._on_game_selected(self._appid, self._game_name)
 
@@ -631,14 +632,14 @@ class MainWindow(QMainWindow):
         return False
 
     def _check_steam_input_warn(self, config) -> bool:
-        """Warn if the Steam client isn't running.
+        """Warn if the Steam client isn't running (Steam games only).
 
-        Steam Input needs the running Steam client — it grabs the pads (hidraw) and
-        creates/routes the per-player virtual controllers. Without it, controllers may not
-        work or both players share one pad. This applies even with Goldberg (which only
-        replaces networking/auth, not controller input). Returns True to proceed with launch.
+        Many Steam games won't start without it, and Steam Input mode needs it to
+        grab the pads (hidraw) and route the per-player virtual controllers, even
+        with Goldberg (which only replaces networking/auth). Returns True to
+        proceed with launch.
         """
-        if prereqs.steam_running():
+        if not scripting.is_steam_key(config.appid) or prereqs.steam_running():
             return True
         reply = QMessageBox.warning(
             self, "Steam not running", prereqs.STEAM_NOT_RUNNING + "\n\nLaunch anyway?",

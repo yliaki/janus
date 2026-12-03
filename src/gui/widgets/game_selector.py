@@ -88,12 +88,14 @@ class GameSelector(QWidget):
         btn_layout.setContentsMargins(0, 0, 0, 0)
         self._add_btn = QPushButton("+ Add")
         self._remove_btn = QPushButton("- Remove")
+        self._remove_btn.setToolTip("Forget this game's settings. A game with a handler "
+                                    "stays listed: remove its handler in Get handlers…")
         btn_layout.addWidget(self._add_btn)
         btn_layout.addWidget(self._remove_btn)
         layout.addLayout(btn_layout)
         self._hub_btn = QPushButton("Get handlers…")
-        self._hub_btn.setToolTip("Search the handler hub, get handlers for your Steam "
-                                 "library, update the ones you have")
+        self._hub_btn.setToolTip("Get handlers for your games from the handler hub, "
+                                 "update the ones you have, or browse the hub")
         self._hub_btn.clicked.connect(self.hubRequested)
         layout.addWidget(self._hub_btn)
 
@@ -109,13 +111,27 @@ class GameSelector(QWidget):
                               if n else "Get handlers…")
 
     def _refresh_list(self):
-        """Reload list from config directory."""
+        """Reload the list: the games with a saved config, and every game
+        that has a handler and can be played (PresetManager.handler_games)."""
+        current = self._list.currentItem()
+        keep = current.data(Qt.UserRole) if current is not None else None
+        self._list.blockSignals(True)
         self._list.clear()
-        for game in self._presets.list_games():
+        games = {g['appid']: g for g in self._presets.handler_games()}
+        games.update({g['appid']: g for g in self._presets.list_games()})
+        for game in sorted(games.values(), key=lambda g: str(g['name']).lower()):
             item = QListWidgetItem(f"{game['name']}  ({game['appid']})")
             item.setData(Qt.UserRole, game['appid'])
             item.setData(Qt.UserRole + 1, game['name'])
             self._list.addItem(item)
+        if keep is not None:
+            self._select_appid(keep)
+        self._list.blockSignals(False)
+
+    def refresh(self):
+        """Handlers were added or removed (the hub window): list again,
+        keeping the selection without re-selecting it."""
+        self._refresh_list()
 
     def _on_item_changed(self, current, _previous):
         if current is None:
@@ -156,6 +172,12 @@ class GameSelector(QWidget):
             return
         appid = item.data(Qt.UserRole)
         self._presets.delete_game(appid)
+        if any(g['appid'] == appid for g in self._presets.handler_games()):
+            # Still playable: only its settings go back to the defaults.
+            # gameRemoved first, so re-selecting doesn't save them again.
+            self.gameRemoved.emit()
+            self.gameSelected.emit(appid, item.data(Qt.UserRole + 1))
+            return
         # Block signals so the auto-save in _on_game_selected doesn't
         # recreate the just-deleted config file
         self._list.blockSignals(True)

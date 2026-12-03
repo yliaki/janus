@@ -1,14 +1,24 @@
-"""Handler hub browser for Big Picture mode (Y on the games screen).
+"""Handler hub for Big Picture mode (Y on the games screen).
 
-Lists the hub's handlers (src/host/hub.py), searches them, and installs one
-or every handler for the games in the Steam library, after the player has
-seen what they are about to install: for one game a details view (cover,
-notes, recent changes, contributors, and a QR code of the hub page, where
-the source is readable, to open on a phone). The version installed is the
-newest this Janus can run (Game.minimumJanusVersion). Without the hub, the
-list comes from the last one fetched (hub.cached_games). Network calls run
-on a worker thread; results come back to the GUI thread through queued
-signals.
+The QML side is split into small popups (HubLayer.qml); this object holds
+the state of each:
+
+  menu      what to do: get the handlers for the games installed in Steam,
+            for every game the account owns, update installed handlers,
+            browse or search the hub (counts: `counts`, `updateCount`)
+  browse    the hub's games (`rows`), searched, sorted, optionally only
+            the library's games
+  details   one game's handler before it is installed (cover, notes, recent
+            changes, contributors and a QR code of its hub page, where the
+            source is readable on a phone); `removing` asks to remove it
+  batch     several handlers before they are installed, grouped by whether
+            the game can be played straight away
+  result    what an install / removal / lookup did, or why it couldn't
+
+The version installed is the newest this Janus can run
+(Game.minimumJanusVersion). Without the hub, the list comes from the last one
+fetched (hub.cached_games). Network calls run on a worker thread; results
+come back to the GUI thread through queued signals.
 """
 
 import threading
@@ -19,10 +29,20 @@ import hub
 
 SORTS = list(hub.ORDERINGS)          # popular first: the default
 
+# Which Steam games each "Get handlers for my … games" covers (hub.catalog's
+# `where`).
+SCOPES = {'installed': ('installed',), 'owned': ('installed', 'library')}
 
-def _version_info(d: dict) -> dict:
-    """What the confirmation shows for one game: the version that would be
-    installed (the newest this Janus runs; `version` 0 = none) and details."""
+
+def _missing(r: dict, scope: str) -> bool:
+    """A row whose game is in *scope* and has no handler here at all."""
+    return r['status'] == '' and not r['handler'] and r['where'] in SCOPES[scope]
+
+
+def _version_info(d: dict, where: str = '') -> dict:
+    """What the details / batch popups show for one game: the version that
+    would be installed (the newest this Janus runs; `version` 0 = none) and
+    details."""
     latest = d['versions'][0]
     v = hub.pick_version(d) or {}
     counts: dict = {}
@@ -30,7 +50,7 @@ def _version_info(d: dict) -> dict:
         name = x['uploader'] or '(deleted account)'
         counts[name] = counts.get(name, 0) + 1
     return {'id': d['id'], 'name': d['name'], 'version': v.get('number', 0),
-            'latest': latest['number'],
+            'latest': latest['number'], 'where': where,
             'needs': latest.get('min_janus_version', '') if v is not latest else '',
             'uploader': v.get('uploader') or '(deleted account)',
             'changelog': v.get('changelog', ''), 'description': d.get('description', ''),
@@ -48,7 +68,7 @@ def _offline_note() -> str:
     import time
     t = hub.cache_time()
     when = time.strftime(' from %d %b', time.localtime(t)) if t else ''
-    return f"The hub can't be reached: its list{when}. Installing needs the hub."
+    return f"The hub can't be reached: this is its list{when}. Installing needs the hub."
 
 
 def _list_rows(query: str, ordering: str) -> list[dict]:
@@ -83,21 +103,32 @@ class HubBrowser(QObject):
         self._mine = False           # only games in the Steam library / from the hub
         self._updates: list = []     # keys with a handler update on the hub
         self._available: list = []   # keys of every game with a handler on the hub
-        self._wanted = 0             # "All my games" count, from the unfiltered list
+        self._counts = {'installed': 0, 'owned': 0}   # handlers to get, per scope
+        self._where: dict = {}       # hub id -> hub.catalog's `where`, last seen
         self._again = False          # a reload was asked for while busy
-        self._busy = ''              # what the worker is doing, '' = idle
-        self._error = ''
-        self._notice = ''
-        self._confirm = None         # {'all': bool, 'items': [version info]}
-        self._details: list[dict] = []
+        self._busy = ''              # the action being done ('' = none): a popup says so
+        self._loading = False        # the list is being reloaded (no popup)
+        self._error = ''             # the list couldn't be loaded
+        self._notice = ''            # about the list (offline)
+        self._details = None         # one game: _version_info + 'have'
+        self._removing = False       # ... asking to remove its handler
+        self._batch = None           # {'title', 'groups': [{'label', 'note', 'items'}]}
+        self._result = None          # {'title', 'text', 'groups': [{'label', 'names'}], 'error'}
+        self._pending: list[dict] = []   # hub details behind `details` / `batch`
         self._done.connect(lambda fn: fn())
 
-    def _run(self, busy, work, then):
-        """Run work() on a thread, then then(result) on the GUI thread; a
-        HubError lands in `error`."""
-        if self._busy:
+    def _run(self, busy, work, then, quiet=False):
+        """Run work() on a thread, then then(result) on the GUI thread. An
+        action (*busy* says what it does) shows a busy popup and ends in a
+        result popup on a HubError; a list reload (*quiet*) is separate, so an
+        action can start while the list loads, and its error goes to
+        `error`. One of each at a time."""
+        if self._loading if quiet else self._busy:
             return
-        self._busy, self._error, self._notice = busy, '', ''
+        if quiet:
+            self._loading, self._error = True, ''
+        else:
+            self._busy = busy
         self.changed.emit()
 
         def worker():
@@ -107,38 +138,57 @@ class HubBrowser(QObject):
                 res, err = None, str(e)
 
             def finish():
-                self._busy, self._error = '', err
-                if not err:
+                if quiet:
+                    self._loading = False
+                else:
+                    self._busy = ''
+                if err and quiet:
+                    self._error = err
+                elif err:
+                    self._result = {'title': "Couldn't reach the handler hub", 'text': err,
+                                    'groups': [], 'error': True}
+                else:
                     then(res)
                 self.changed.emit()
-                if self._again:
+                if quiet and self._again:
                     self._again = False
                     self.reload()
             self._done.emit(finish)
         threading.Thread(target=worker, daemon=True).start()
 
-    # --- listing -------------------------------------------------------
+    def _show_result(self, title, text='', groups=(), error=False):
+        self._result = {'title': title, 'text': text, 'error': error,
+                        'groups': [g for g in groups if g['names']]}
+
+    # --- the list (browse / search) and the menu's counts ----------------
 
     @Slot()
     def reload(self):
-        if self._busy:
+        if self._loading:
             self._again = True       # e.g. typing a search: run once it's done
             return
         query, sort = self._query, self._sort
-        self._run('Loading…', lambda: _list_rows(query, sort), self._set_rows)
+        self._run('Loading…', lambda: _list_rows(query, sort), self._set_rows, quiet=True)
 
     def _set_rows(self, rows):
         self._rows = rows
-        if rows and rows[0].get('offline'):
-            self._notice = _offline_note()
+        self._notice = _offline_note() if rows and rows[0].get('offline') else ''
+        self._where.update({r['id']: r['where'] for r in rows})
         if not self._query:          # the whole hub: refresh the totals too
             self._set_totals(rows)
 
     def _set_totals(self, every):
-        """Update count and "All my games" count from the unfiltered list."""
+        """Update / to-get counts from the unfiltered list."""
         self._updates = [r['key'] for r in every if r['status'] == 'update']
-        self._wanted = sum(1 for r in every if r['wanted'])
+        self._counts = {s: sum(1 for r in every if _missing(r, s)) for s in SCOPES}
         self._available = [r['key'] for r in every]
+        self._where.update({r['id']: r['where'] for r in every})
+
+    @Slot()
+    def openMenu(self):
+        """The menu opened: forget the last search and count what's missing."""
+        self._query, self._mine, self._error = '', False, ''
+        self.reload()
 
     @Slot(str)
     def search(self, text):
@@ -175,11 +225,33 @@ class HubBrowser(QObject):
             return [r for r in self._rows if r['status'] or r['where'] in ('installed', 'library')]
         return self._rows
 
-    @Property(int, notify=changed)
-    def missingCount(self):
-        """Hub handlers for games in the Steam library that are missing, or
-        outdated here (what "All my games" fetches)."""
-        return self._wanted
+    @Property('QVariant', notify=changed)
+    def counts(self):
+        """Handlers to get: {'installed': for games installed in Steam,
+        'owned': for every game in the Steam library}."""
+        return self._counts
+
+    @Property(str, constant=True)
+    def hubUrl(self):
+        """The hub's address, for "read the source on <hub>"."""
+        return hub.base_url()
+
+    @Property(str, notify=changed)
+    def busy(self):
+        return self._busy
+
+    @Property(bool, notify=changed)
+    def loading(self):
+        """The list is being reloaded (no popup for that)."""
+        return self._loading
+
+    @Property(str, notify=changed)
+    def error(self):
+        return self._error
+
+    @Property(str, notify=changed)
+    def notice(self):
+        return self._notice
 
     # --- updates (checked at startup, shown on the games screen) ----------
 
@@ -218,155 +290,216 @@ class HubBrowser(QObject):
     def updateCount(self):
         return len(self._updates)
 
-    @Slot()
-    def askUpdates(self):
-        """Confirm every handler update at once."""
-        def work():
-            local = hub.installed()
-            return [hub.game_detail(g['id']) for g in hub.list_games()
-                    if hub.status(g, local) == 'update']
+    # --- asking first: one game (details) or several (batch) ---------------
 
-        def then(details):
-            if not details:
-                self._updates = []
-                self._notice = 'Every handler is up to date.'
-                return
-            self._ask_details(details, True)
-        self._run('Checking for updates…', work, then)
-
-    @Property(str, notify=changed)
-    def busy(self):
-        return self._busy
-
-    @Property(str, notify=changed)
-    def error(self):
-        return self._error
-
-    @Property(str, notify=changed)
-    def notice(self):
-        return self._notice
-
-    # --- install (always confirmed first) --------------------------------
-
-    def _ask_details(self, details: list, every: bool):
-        """Show *details* for confirmation, leaving out games none of whose
-        versions this Janus can run (said in the notice)."""
-        infos = [_version_info(d) for d in details]
+    def _infos(self, details: list) -> tuple[list, list]:
+        """(installable (detail, info) pairs, names of the games none of
+        whose versions this Janus can run, with what they need)."""
         local = hub.installed()
-        for d, i in zip(details, infos):     # the hub's version installed here, 0 = none
-            rec = local.get(hub.game_key(d)) or {}
+        ok, too_new = [], []
+        for d in details:
+            i = _version_info(d, self._where.get(d['id'], ''))
+            rec = local.get(hub.game_key(d)) or {}   # the hub's version installed here, 0 = none
             i['have'] = rec.get('version', 0) if rec.get('id') == d['id'] else 0
-        ok = [(d, i) for d, i in zip(details, infos) if i['version']]
-        too_new = [i for i in infos if not i['version']]
-        if too_new:
-            self._notice = ' '.join(
-                f"{i['name']} needs Janus {i['needs'] or '?'} or newer." for i in too_new) \
-                + ' Update Janus to get ' + ('it.' if len(too_new) == 1 else 'them.')
+            if i['version']:
+                ok.append((d, i))
+            else:
+                too_new.append(f"{i['name']} (needs Janus {i['needs'] or '?'})")
+        return ok, too_new
+
+    def _too_new_result(self, too_new):
+        self._show_result('Janus needs an update',
+                          'These handlers need a newer Janus than this one. '
+                          'Update Janus to get them.',
+                          [{'label': 'Needs a newer Janus', 'names': too_new}], error=True)
+
+    def _ask_one(self, d):
+        ok, too_new = self._infos([d])
         if not ok:
+            self._too_new_result(too_new)
             return
-        self._details = [d for d, _ in ok]
-        self._confirm = {'all': every, 'items': [i for _, i in ok]}
+        self._pending, self._details, self._removing = [d], ok[0][1], False
+
+    def _ask_batch(self, details, title, updates=False):
+        ok, too_new = self._infos(details)
+        if not ok:
+            self._too_new_result(too_new)
+            return
+        items = [i for _, i in ok]
+        if updates:
+            groups = [{'label': f'Updates ({len(items)})', 'note': '', 'items': items}]
+        else:
+            ready = [i for i in items if i['where'] in ('installed', 'janus')]
+            later = [i for i in items if i['where'] not in ('installed', 'janus')]
+            groups = [
+                {'label': f'Ready to play ({len(ready)})', 'note': '', 'items': ready},
+                {'label': f'Install the game in Steam first ({len(later)})',
+                 'note': 'You own these but they aren\'t installed. The handler waits '
+                         'until you install the game.', 'items': later}]
+            groups = [g for g in groups if g['items']]
+        if too_new:
+            groups.append({'label': 'Left out: needs a newer Janus', 'note': '',
+                           'items': [{'name': n, 'version': 0, 'have': 0} for n in too_new]})
+        self._pending = [d for d, _ in ok]
+        self._batch = {'title': title, 'count': len(items), 'groups': groups}
 
     @Slot(int)
     def ask(self, game_id):
-        """Fetch one game's latest version and show it for confirmation."""
-        self._run('Loading…', lambda: hub.game_detail(game_id),
-                  lambda d: self._ask_details([d], False))
+        """One game from the list: fetch its versions and show its details."""
+        self._run('Loading the handler…', lambda: hub.game_detail(game_id), self._ask_one)
 
     @Slot('QVariant', str)
     def askFor(self, key, name):
-        """A game without a handler was picked (Steam appid or non-Steam id):
-        list the hub and offer that game's handler, or say the hub has none
-        for it yet."""
-        query, sort = self._query, self._sort
+        """A game without a handler was picked on the games screen (Steam
+        appid or non-Steam id): show its hub handler, or say there's none."""
+        sort = self._sort
         if isinstance(key, float):
             key = int(key)
 
         def work():
             g = hub.find_game(key)
-            return _list_rows(query, sort), hub.game_detail(g['id']) if g else None
+            return _list_rows('', sort), hub.game_detail(g['id']) if g else None
 
         def then(res):
-            self._rows, d = res
+            every, d = res
+            self._set_totals(every)
             if d is None or not d.get('versions'):
-                self._notice = (f'The hub has no handler for {name} yet, so it '
-                                "can't be played with Janus.")
+                self._show_result(f'No handler for {name} yet',
+                                  f"The hub has no handler for {name} yet, so Janus "
+                                  "can't play it.")
                 return
-            self._ask_details([d], False)
+            self._ask_one(d)
         self._run('Looking for a handler…', work, then)
 
-    @Slot()
-    def askAll(self):
-        """Confirm every missing/outdated handler for the games in the Steam
-        library, installed or not (hub.catalog's `wanted`). Searches
-        everything, not just the current filter."""
-        def work():
-            return [hub.game_detail(r['id']) for r in hub.catalog() if r['wanted']]
+    @Slot(str)
+    def askGet(self, scope):
+        """Every missing handler for the Steam games installed ('installed')
+        or owned ('owned'), from the whole hub whatever the list shows."""
+        sort = self._sort
 
-        def then(details):
+        def work():
+            every = _list_rows('', sort)
+            return every, [hub.game_detail(r['id']) for r in every if _missing(r, scope)]
+
+        def then(res):
+            every, details = res
+            self._set_totals(every)
             if not details:
-                self._notice = 'Every game you have already has its latest handler.'
+                what = 'installed' if scope == 'installed' else 'owned'
+                self._show_result('Nothing to get',
+                                  f'Every game you have {what} that the hub knows already '
+                                  'has a handler.')
                 return
-            self._ask_details(details, True)
+            self._ask_batch(details, f'Get {len(details)} handler'
+                                     + ('s' if len(details) != 1 else '') + '?')
         self._run('Checking your games…', work, then)
 
-    @Property('QVariant', notify=changed)
-    def confirm(self):
-        return self._confirm
-
     @Slot()
-    def cancel(self):
-        self._confirm, self._details = None, []
-        self.changed.emit()
+    def askUpdates(self):
+        """Every newer version of a handler the hub installed."""
+        sort = self._sort
+
+        def work():
+            every = _list_rows('', sort)
+            return every, [hub.game_detail(r['id']) for r in every if r['status'] == 'update']
+
+        def then(res):
+            every, details = res
+            self._set_totals(every)
+            if not details:
+                self._show_result('Up to date', 'Every handler is up to date.')
+                return
+            self._ask_batch(details, f'Update {len(details)} handler'
+                                     + ('s' if len(details) != 1 else '') + '?', updates=True)
+        self._run('Checking for updates…', work, then)
+
+    @Property('QVariant', notify=changed)
+    def details(self):
+        return self._details
+
+    @Property(bool, notify=changed)
+    def removing(self):
+        return self._removing
+
+    @Property('QVariant', notify=changed)
+    def batch(self):
+        return self._batch
+
+    @Property('QVariant', notify=changed)
+    def result(self):
+        return self._result
 
     @Slot()
     def askRemove(self):
         """From one game's details: ask to remove the handler the hub
-        installed for it (A removes, B goes back to the details)."""
-        c = self._confirm
-        if not c or c.get('all') or c.get('remove') or not c['items'][0].get('have'):
-            return
-        self._confirm = {**c, 'remove': True}
-        self.changed.emit()
+        installed for it."""
+        if self._details and self._details.get('have'):
+            self._removing = True
+            self.changed.emit()
 
     @Slot()
     def back(self):
-        """B: from the remove question back to the details, else cancel."""
-        if self._confirm and self._confirm.get('remove'):
-            self._confirm = {k: v for k, v in self._confirm.items() if k != 'remove'}
-            self.changed.emit()
+        """B: from the remove question back to the details, else close the
+        details / batch."""
+        if self._removing:
+            self._removing = False
         else:
-            self.cancel()
+            self._details, self._batch, self._pending = None, None, []
+        self.changed.emit()
+
+    @Slot()
+    def dismissResult(self):
+        self._result = None
+        self.changed.emit()
+
+    # --- doing it -----------------------------------------------------------
+
+    def _refresh_after(self):
+        """(full list, the current list) after a change, or (None, None)."""
+        query, sort = self._query, self._sort
+        try:
+            every = _list_rows('', sort)
+            return every, _list_rows(query, sort) if query else every
+        except hub.HubError:
+            return None, None
 
     def _remove(self):
-        d, query, sort = self._details[0], self._query, self._sort
-        self._confirm, self._details = None, []
+        d = self._pending[0]
+        self._details, self._removing, self._pending = None, False, []
 
         def work():
-            gone = hub.uninstall(hub.game_key(d))
-            try:
-                every = _list_rows('', sort)
-                rows = _list_rows(query, sort) if query else every
-            except hub.HubError:
-                every = rows = None
-            return gone, rows, every
+            return (hub.uninstall(hub.game_key(d)),) + self._refresh_after()
 
         def then(res):
-            gone, rows, every = res
+            gone, every, rows = res
             if every is not None:
                 self._set_totals(every)
                 self._rows = rows
-            self._notice = (f"Removed the {d['name']} handler." if gone
-                            else f"{d['name']} has no handler from the hub to remove.")
+            if gone:
+                self._show_result(f"Removed the {d['name']} handler",
+                                  f"Janus can't play {d['name']} without it. You can get it "
+                                  "again from the handler hub at any time. The game's "
+                                  "settings and the players' saves are kept.")
+            else:
+                self._show_result('Nothing removed',
+                                  f"{d['name']} has no handler from the hub to remove.")
         self._run('Removing…', work, then)
 
     @Slot()
     def accept(self):
-        if self._confirm and self._confirm.get('remove'):
+        """A on the details (install / update / remove) or the batch."""
+        if self._busy:
+            return
+        if self._removing:
             self._remove()
             return
-        details, query, sort = self._details, self._query, self._sort
-        self._confirm, self._details = None, []
+        details = self._pending
+        if not details:
+            return
+        where = {i['id']: i['where'] for i in
+                 ([self._details] if self._details else
+                  [i for g in self._batch['groups'] for i in g['items'] if 'id' in i])}
+        self._details, self._batch, self._pending = None, None, []
 
         def work():
             ok, errors = [], []
@@ -376,24 +509,29 @@ class HubBrowser(QObject):
                     ok.append(d)
                 except hub.HubError as e:
                     errors.append(f"{d['name']}: {e}")
-            try:
-                every = _list_rows('', sort)
-                rows = _list_rows(query, sort) if query else every
-            except hub.HubError:
-                every = rows = None  # installed anyway; keep the old list
-            return ok, errors, rows, every
+            return (ok, errors) + self._refresh_after()
 
         def then(res):
-            ok, errors, rows, every = res
-            where = {r['id']: r['where'] for r in (rows or self._rows)}
+            ok, errors, every, rows = res
             if every is not None:
                 self._set_totals(every)
                 self._rows = rows
-            missing = [d['name'] for d in ok if where.get(d['id']) in ('library', 'store')]
-            msg = [f"Installed {len(ok)} handler{'s' if len(ok) != 1 else ''}."] if ok else []
-            if missing:
-                msg.append(f"Install {', '.join(missing)} in Steam to play "
-                           f"{'it' if len(missing) == 1 else 'them'}.")
-            self._notice = ' '.join(msg)
-            self._error = '\n'.join(errors)
+            ready = [d['name'] for d in ok if where.get(d['id']) in ('installed', 'janus')]
+            later = [d['name'] for d in ok if where.get(d['id']) not in ('installed', 'janus')]
+            if len(details) == 1 and ok:
+                name = ok[0]['name']
+                title = f'Got the {name} handler'
+                text = (f'{name} is ready on the games screen.' if ready
+                        else f'Install {name} in Steam to play it. It then shows up on '
+                             'the games screen.')
+                self._show_result(title, text)
+                return
+            n = len(ok)
+            self._show_result(
+                f"Got {n} handler{'s' if n != 1 else ''}" if ok else 'Nothing was installed',
+                '' if not errors else f"{len(errors)} couldn't be installed.",
+                [{'label': 'Ready to play', 'names': ready},
+                 {'label': 'Install these in Steam to play them', 'names': later},
+                 {'label': "Couldn't be installed", 'names': errors}],
+                error=not ok)
         self._run('Installing…', work, then)

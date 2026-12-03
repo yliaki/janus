@@ -118,10 +118,10 @@ def gamescope_problem() -> Optional[str]:
 
 STEAM_NOT_RUNNING = (
     "Steam doesn't appear to be running.\n\n"
-    "Steam Input needs the Steam client running to create and route the "
-    "per-player virtual controllers — without it controllers may not work, or "
-    "both players may end up sharing one pad.\n\n"
-    "Start Steam and make sure your controllers show under Settings › Controller.")
+    "Start Steam before you play a Steam game: many games won't start "
+    "without it, and with Steam Input as the controller input, Steam is what "
+    "gives each player their controller.\n\n"
+    "Games from outside Steam, such as Minecraft, don't need it.")
 
 
 def steam_running() -> bool:

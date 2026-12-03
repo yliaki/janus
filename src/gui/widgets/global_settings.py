@@ -116,7 +116,7 @@ class GlobalSettings(QWidget):
         self._handler_label = QLabel("Handler: none")
         self._handler_label.setStyleSheet("color: gray;")
         hdr_l.addWidget(self._handler_label, stretch=1)
-        self._hub_btn = QPushButton("Handler hub…")
+        self._hub_btn = QPushButton("Its handler on the hub…")
         self._hub_btn.setToolTip("Find this game's handler on the handler hub")
         self._hub_btn.clicked.connect(self.hubRequested)
         hdr_l.addWidget(self._hub_btn)
@@ -526,8 +526,9 @@ class GlobalSettings(QWidget):
             self._handler_label.setStyleSheet("color: #cc4444;")
             self._handler_label.setToolTip(
                 "Janus only launches games that have a handler script. Get one "
-                "from the handler hub (Big Picture: Y, or `main.py hub get <appid>`).")
-        self._hub_btn.setText("Handler hub…" if label and not error else "Get a handler…")
+                "from the handler hub: the Get handlers… button below the games list, "
+                "Big Picture: Y, or `janus-cli hub get <appid>`.")
+        self._hub_btn.setText("Its handler on the hub…" if label and not error else "Get its handler…")
         self._reset_btn.setEnabled(True)
         self._refresh_default_hints()
         self._fill_input_modes()

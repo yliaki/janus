@@ -3,13 +3,14 @@ import QtQuick
 // Cover-art grid of the games Janus can play: those with a handler (also
 // when the game isn't installed yet: "Not installed") and installed ones
 // whose handler is on the hub ("Get handler"). Games with no handler here or
-// on the hub aren't shown. Y gets handlers from the hub (cards whose hub
-// handler has a newer version say "Update", checked at startup), Back
-// rescans the Steam library, B quits (after a yes/no).
+// on the hub aren't shown. Y opens the Handlers menu (HubLayer.qml; by itself
+// on a first run, when no game has a handler yet; cards whose hub handler has
+// a newer version say "Update", checked at startup), Back rescans the Steam
+// library, B quits (after a yes/no).
 Item {
     id: root
     signal chosen(var appid, string name)   // Steam appid, or a non-Steam game id
-    signal keysReleased()       // the hub panel's search box gave the keyboard back
+    signal keysReleased()       // the hub's search box gave the keyboard back
 
     property bool confirmQuit: false
     property bool quitYes: false
@@ -31,7 +32,7 @@ Item {
 
     // One wheel notch = one row, like ▲▼. Not while a menu or dialog is open.
     function wheel(steps) {
-        if (hubPanel.visible || confirmQuit) return
+        if (hubLayer.active || settings.visible || confirmQuit) return
         if (steps > 0) grid.moveCurrentIndexDown(); else grid.moveCurrentIndexUp()
         scrollToCurrent()
     }
@@ -52,9 +53,9 @@ Item {
 
     function handle(btn, js) {
         if (settings.visible) { settings.handle(btn, js); return }
-        if (hubPanel.visible) {
-            hubPanel.handle(btn, js)
-            if (!hubPanel.visible) refresh()
+        if (hubLayer.active) {
+            hubLayer.handle(btn, js)
+            if (!hubLayer.active) refresh()
             return
         }
         if (confirmQuit) {
@@ -77,11 +78,11 @@ Item {
             if (!grid.currentItem.installed)
                 backend.installInSteam(grid.currentItem.appid)
             else if (!grid.currentItem.handler)
-                hubPanel.openFor(grid.currentItem.appid, grid.currentItem.name)
+                hubLayer.openFor(grid.currentItem.appid, grid.currentItem.name)
             else
                 root.chosen(grid.currentItem.appid, grid.currentItem.name)
             break
-        case "y": hubPanel.open(); break
+        case "y": hubLayer.openMenu(); break
         case "start": settings.open(); break
         case "back": refresh(); break
         case "b": quitYes = false; confirmQuit = true; break
@@ -276,7 +277,7 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
         text: "None of your games has a Janus handler yet.\n"
-              + (inputMode.mouse ? "Click Get handlers" : "Press Y") + " to find some on the handler hub."
+              + (inputMode.mouse ? "Click Handlers" : "Press Y") + " to get some from the handler hub."
         color: Theme.dim
         font.pixelSize: Theme.px(28)
     }
@@ -293,7 +294,7 @@ Item {
         }
         ButtonHint {
             btn: "y"
-            label: "Get handlers" + (backend.hub.updateCount > 0
+            label: "Handlers" + (backend.hub.updateCount > 0
                    ? " (" + backend.hub.updateCount + " update" + (backend.hub.updateCount === 1 ? ")" : "s)") : "")
         }
         ButtonHint { btn: "start"; label: "Settings" }
@@ -319,16 +320,24 @@ Item {
               : !grid.currentItem.installed
               ? "Janus has a handler for this game, but it isn't installed. "
                 + "Install it in Steam, then " + (inputMode.mouse ? "refresh." : "press Back to refresh.")
-              : "The handler hub has a handler for this game. "
-                + (inputMode.mouse ? "Click it" : "Press A") + " to get it."
+              : "You don't have this game's handler yet. "
+                + (inputMode.mouse ? "Click it" : "Press A") + " to get it from the handler hub."
         color: Theme.dim
         font.pixelSize: Theme.px(19)
     }
 
-    HubPanel {
-        id: hubPanel
+    HubLayer {
+        id: hubLayer
         anchors.fill: parent
         onKeysReleased: root.keysReleased()
+    }
+
+    // First run: no game has a handler yet, so the Handlers menu opens by
+    // itself (once; under any startup warning).
+    Timer {
+        interval: 400
+        running: true
+        onTriggered: if (backend.games.handlerCount === 0 && !hubLayer.active) hubLayer.openMenu()
     }
 
     // Start: settings that aren't per game (controller setup and mappings).

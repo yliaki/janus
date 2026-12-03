@@ -41,6 +41,30 @@ class PresetManager:
                 continue
         return games
 
+    @staticmethod
+    def handler_games() -> list[dict]:
+        """{appid, name} of the games Janus can play right now: installed
+        Steam games with a handler, and non-Steam games (Janus sets those up
+        itself). Listed with the configured games, so handlers got from the
+        hub show up without "+ Add"."""
+        import scripting
+        import steam
+        handled: dict = {}
+        for d in scripting._handler_dirs():
+            for p in scripting._handler_files(d):
+                a = scripting.handler_appid(p)
+                if a is not None:
+                    handled.setdefault(a, p)
+        try:
+            installed = steam.get_installed_games()
+        except (FileNotFoundError, OSError):
+            installed = []
+        games = [{'appid': g['appid'], 'name': g['name']}
+                 for g in installed if g['appid'] in handled]
+        games += [{'appid': gid, 'name': scripting.handler_name(p) or gid}
+                  for gid, p in scripting.non_steam_handlers().items()]
+        return games
+
     def delete_game(self, appid: int):
         """Delete a game's config file."""
         path = GAME_DIR / f'{appid}.json'

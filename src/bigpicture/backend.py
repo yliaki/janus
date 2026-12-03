@@ -245,6 +245,7 @@ class GameListModel(QAbstractListModel):
     HandlerRole = Qt.UserRole + 8
 
     _artFetched = Signal()        # a non-Steam game's art arrived (worker thread)
+    countsChanged = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -354,6 +355,13 @@ class GameListModel(QAbstractListModel):
         self.beginResetModel()
         self._rows = list(self._all)
         self.endResetModel()
+        self.countsChanged.emit()
+
+    @Property(int, notify=countsChanged)
+    def handlerCount(self):
+        """Games with a handler here (playable or not installed yet). 0 on
+        a first run: the games screen opens the Handlers menu by itself."""
+        return sum(1 for g in self._rows if g['handler'])
 
     def set_hub_keys(self, keys: set):
         """The games the hub has handlers for (HubBrowser.available): their
@@ -1559,7 +1567,7 @@ class Backend(QObject):
         for i in self._launcher._pending_autojoin:
             self._rows[i]['status'] = "Waiting for P1's lobby…"
         self.statusChanged.emit()
-        if not prereqs.steam_running():
+        if scripting.is_steam_key(self._appid) and not prereqs.steam_running():
             self._show_message('warning', prereqs.STEAM_NOT_RUNNING, lambda: None)
         return ''
 

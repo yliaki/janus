@@ -2,7 +2,7 @@
 
 Search the hub (live, as you type), sort it (most installed first), show
 only the games in your Steam library, and install one or several handlers,
-every missing handler for your library ("Get all my games") or every update.
+every missing handler for the games you own ("Get handlers for all games I own") or every update.
 Every install is confirmed first with the version, its uploader and the hub
 page where the source is readable. Network calls run on a worker thread;
 results come back through a queued signal.
@@ -44,6 +44,12 @@ def _status_text(r: dict) -> str:
     return (f"Needs Janus {r['needs']}" if r.get('needs') else f"Get v{r['latest_version']}")
 
 
+def _owned_missing(r: dict) -> bool:
+    """A Steam game you own (installed or not) with no handler here at all;
+    updates have their own button."""
+    return r['status'] == '' and not r['handler'] and r['where'] in ('installed', 'library')
+
+
 class HubDialog(QDialog):
     handlersChanged = Signal()      # something was installed
     _done = Signal(object)          # worker -> GUI thread: a callable to run
@@ -68,7 +74,7 @@ class HubDialog(QDialog):
         for key, label in hub.ORDERINGS.items():
             self._sort.addItem(label, key)
         top.addWidget(self._sort)
-        self._mine = QCheckBox("Only my Steam library")
+        self._mine = QCheckBox("Only games I own")
         self._mine.setToolTip("Games you own on Steam (installed or not), and games "
                               "with a handler from the hub")
         top.addWidget(self._mine)
@@ -91,7 +97,7 @@ class HubDialog(QDialog):
 
         btns = QHBoxLayout()
         self._get_btn = QPushButton("Get selected")
-        self._all_btn = QPushButton("Get all my games")
+        self._all_btn = QPushButton("Get handlers for all games I own")
         self._all_btn.setToolTip("Every missing handler for the games in your Steam "
                                  "library (installed or not), and every update")
         self._upd_btn = QPushButton("Update all")
@@ -114,7 +120,7 @@ class HubDialog(QDialog):
         self._tree.itemSelectionChanged.connect(self._update_buttons)
         self._tree.itemDoubleClicked.connect(lambda *_: self._get_selected())
         self._get_btn.clicked.connect(self._get_selected)
-        self._all_btn.clicked.connect(lambda: self._ask([r for r in self._every if r['wanted']]))
+        self._all_btn.clicked.connect(lambda: self._ask([r for r in self._every if _owned_missing(r)]))
         self._upd_btn.clicked.connect(
             lambda: self._ask([r for r in self._every if r['status'] == 'update']))
         self._page_btn.clicked.connect(self._open_page)
@@ -211,9 +217,10 @@ class HubDialog(QDialog):
         self._page_btn.setEnabled(len(sel) == 1)
         # Only handlers the hub installed (status current/update) can go.
         self._rm_btn.setEnabled(idle and bool(sel) and all(r['status'] for r in sel))
-        wanted = sum(1 for r in self._every if r['wanted'])
+        wanted = sum(1 for r in self._every if _owned_missing(r))
         updates = sum(1 for r in self._every if r['status'] == 'update')
-        self._all_btn.setText(f"Get all my games ({wanted})" if wanted else "Get all my games")
+        self._all_btn.setText(f"Get handlers for all games I own ({wanted})" if wanted
+                              else "Get handlers for all games I own")
         self._all_btn.setEnabled(idle and wanted > 0)
         self._upd_btn.setText(f"Update all ({updates})" if updates else "Update all")
         self._upd_btn.setEnabled(idle and updates > 0)
