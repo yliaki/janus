@@ -1,20 +1,34 @@
+<p align="center">
+  <img src="https://janus-split-screen.org/static/img/hero-masks.webp" width="200" alt="A split-screen monitor with a controller for each player">
+</p>
+
 # Janus Split Screen
 
-Split-screen local multiplayer for Steam games on Linux. Janus runs one copy of
+Split-screen local multiplayer for PC games on Linux. Janus runs one copy of
 the game per player, each in its own window on your screen(s), and each copy
 only sees its own player's controller. Games that only support online
-multiplayer can still be played together on one PC: the copies connect to each
-other through an emulated Steam (Goldberg), and every player keeps their own
-saves.
+multiplayer can still be played together on one PC: the copies connect to
+each other over the game's own LAN mode, a local server or an emulated Steam
+(Goldberg), and every player keeps their own saves.
+
+It works with Steam games, both native Linux and Windows games run through
+Proton, and with games from outside Steam, such as **Minecraft: Java
+Edition**, which Janus sets up and launches by itself.
 
 **Website, downloads and the handler hub: <https://janus-split-screen.org>**
+
+<p align="center">
+  <img src="https://janus-split-screen.org/static/img/docs/bigpicture-games.webp" width="49%" alt="Janus Big Picture: the games with a handler">
+  <img src="https://janus-split-screen.org/static/img/docs/bigpicture-players.webp" width="49%" alt="The players screen: two players, one above the other">
+</p>
 
 ## Requirements
 
 - **KDE Plasma on Wayland** (Steam Deck desktop mode, Bazzite, Kubuntu, Fedora
   KDE, Arch + Plasma, ...). SteamOS **Game Mode** works too: Big Picture runs
   inside its own nested KWin there.
-- **Steam**, the native package (Flatpak Steam isn't supported yet).
+- **Steam**, the native package, for Steam games (Flatpak Steam isn't
+  supported yet).
 - **gamescope**, from your distribution. Janus doesn't bundle it because it
   depends on the system's graphics stack:
 
@@ -29,10 +43,10 @@ saves.
 
   Both UIs show an error with the right command when it's missing.
 - **Python 3.10 or newer** (already installed on most systems).
-- Recommended: the **Steam Linux Runtimes** (Steam → Library, show Tools:
-  scout, sniper and the one your Proton uses). Steam installs most of them the
-  first time a game needs one; Janus warns before launching a game whose
-  runtime is missing.
+- Recommended for Steam games: the **Steam Linux Runtimes** (Steam → Library,
+  show Tools: scout, sniper and the one your Proton uses). Steam installs most
+  of them the first time a game needs one; Janus warns before launching a game
+  whose runtime is missing.
 - A **handler** for the game (see [Handlers](#handlers)).
 
 ## Install
@@ -67,11 +81,16 @@ each game's handler options.
 ```bash
 janus-cli list                                         # connected controllers and their numbers
 janus-cli hub get --all                                # handlers for every game in your Steam library
+janus-cli hub get minecraft                            # a game from outside Steam, by its Janus id
+janus-cli setup minecraft                              # download and set it up
 janus-cli steam-split 105600 \
     --tile 0:0,0,1920,2160 --tile 1:1920,0,1920,2160    # two tiles, controllers 0 and 1
-janus-cli steam-split 105600 --tile 0:0,0,1920,2160@Alice --tile 1:1920,0,1920,2160@Bob
+janus-cli steam-split minecraft --tile 0:0,0,1920,2160@Alice --tile 1:1920,0,1920,2160@Bob
 janus-cli profiles list                                # who's who (see below)
 ```
+
+Games are named by their Steam appid (`105600` is Terraria) or, for games
+outside Steam, by their Janus id (`minecraft`).
 
 **While playing:**
 
@@ -85,13 +104,14 @@ janus-cli profiles list                                # who's who (see below)
 ## Controllers
 
 By default Janus reads every controller itself and gives each game copy one
-virtual Xbox 360 pad, so a game can't see anyone else's controller. For this,
-the game's Steam setting must be **Disable Steam Input** (game Properties →
-Controller). Janus checks this before launching and tells you what to change.
+virtual Xbox 360 pad, so a game can't see anyone else's controller. For a
+Steam game, its Steam setting must then be **Disable Steam Input** (game
+Properties → Controller). Janus checks this before launching and tells you
+what to change.
 
-Some games need Steam's own controller handling instead. Choose **Steam Input**
-in the game's settings (Big Picture: **Y** → Controllers) and set the game to
-**Enable Steam Input** in Steam.
+Some Steam games need Steam's own controller handling instead. Choose **Steam
+Input** in the game's settings (Big Picture: **Y** → Controllers) and set the
+game to **Enable Steam Input** in Steam.
 
 A controller Janus doesn't recognise can be set up in Big Picture: **Start** →
 Settings → "Set up a controller…".
@@ -99,32 +119,41 @@ Settings → "Set up a controller…".
 ## Handlers
 
 Each game needs a small JavaScript **handler** that tells Janus about it:
-launch options, whether it needs Goldberg for multiplayer, where it keeps its
-saves, how to fit its resolution to the window, and so on. Handlers come from
-the **handler hub** at <https://janus-split-screen.org> (Big Picture: **Y**;
-desktop GUI: "Get handlers…"; `janus-cli hub`), which also tells you when a
-handler has an update.
+launch options, how its copies connect to each other, where it keeps its
+saves, how to fit its resolution to the window, and so on. For a game outside
+Steam, the handler also downloads and sets up the game (Minecraft's sets up
+Prism Launcher with a controller mod). Handlers come from the **handler hub**
+at <https://janus-split-screen.org> (Big Picture: **Y**; desktop GUI: "Get
+handlers…"; `janus-cli hub`), which also tells you when a handler has an
+update.
+
+<p align="center">
+  <img src="https://janus-split-screen.org/static/img/docs/bigpicture-hub.webp" width="49%" alt="Getting handlers from the hub in Big Picture">
+  <img src="https://janus-split-screen.org/static/img/docs/bigpicture-details.webp" width="49%" alt="Details of the Minecraft handler, with a QR code of its hub page">
+</p>
 
 You can write your own in **`~/.config/janus/games/`** (`<game-name>.js`, with
-a `Game.appid = <appid>;` line) and share it on the hub.
+a `Game.appid = <appid>;` line for a Steam game, or `Game.id = "<id>";` for
+any other) and share it on the hub.
 [SCRIPTING.md](SCRIPTING.md) is the reference, and
 [AGENTS_WRITE_HANDLERS.md](AGENTS_WRITE_HANDLERS.md) walks through writing one
 (for people and AI agents alike).
 
 ## Player profiles
 
-A profile is a person, not a player number: a name, a Steam ID for Goldberg,
-and their own saves for each game. Player 1 is your real Steam account by
-default and plays on your real saves. Other players get their own isolated
-saves, the same ones every time, whatever number they play as. Choose who's
-playing with **X** in Big Picture, right-click a slot in the desktop GUI, or
-add `@NAME` to a `--tile`.
+A profile is a person, not a player number: a name, an identity for the game's
+multiplayer, and their own saves for each game. Player 1 is you by default
+(your Steam account, or the game's own account outside Steam) and plays on
+your real saves. Other players get their own isolated saves, the same ones
+every time, whatever number they play as. Choose who's playing with **X** in
+Big Picture, right-click a slot in the desktop GUI, or add `@NAME` to a
+`--tile`.
 
 ## Troubleshooting
 
 - `janus-cli diagnose` shows how Janus sees your Steam install and runtimes.
 - Turn on verbose logging (GUI setting, or `-v`). Each game copy then logs to
-  `~/.local/share/janus/logs/<appid>/`.
+  `~/.local/share/janus/logs/<game>/`.
 - `JANUS_NO_HOOK=1` launches as usual but without the controller hook, to
   find out whether the hook is what breaks a game.
 
@@ -136,7 +165,7 @@ through Janus's input daemon, which turns each player's pad into a virtual Xbox
 pad. Every copy runs in a private `/dev` that contains only its own pad.
 An `LD_PRELOAD` hook library (`src/hook/janus_hook.c`) also filters controllers
 at every layer a game reads them from (SDL2, SDL3, evdev, hidraw and Steam
-Input) and redirects Steam's API to Goldberg where a game needs it.
+Input) and, for Steam games that need it, redirects Steam's API to Goldberg.
 
 ## Building from source
 
