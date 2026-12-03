@@ -644,6 +644,8 @@ class LauncherService(QObject):
         mode = im.resolve(script, config.input_mode or None)
         steam_input.check(config.appid, script, config.game_name or None,
                           mode)  # SteamInputNotEnabled(ValueError)
+        import played
+        played.record(config.appid)   # Big Picture: most recently played first
         # (A missing Gamepad layout is only a warning: the GUIs ask first.)
         # Inject the hook toggle env vars — ALWAYS with an explicit value.
         # InstanceWorker writes these into the GUI process's os.environ, where

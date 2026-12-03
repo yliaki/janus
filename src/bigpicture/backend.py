@@ -37,6 +37,7 @@ from padd import NINTENDO_VID  # noqa: E402
 from steam import get_installed_games, find_all_steam_roots, SteamGame  # noqa: E402
 import about  # noqa: E402
 import hub  # noqa: E402
+import played  # noqa: E402
 import nonsteam  # noqa: E402
 import prereqs  # noqa: E402
 import profiles  # noqa: E402
@@ -344,8 +345,12 @@ class GameListModel(QAbstractListModel):
                           'cover': cover, 'portrait': bool(cover),
                           'hero': _non_steam_art(gid, path, 'hero'),
                           'known': True, 'installed': True, 'handler': True})
-        # Playable first, then "Get handler", then "Not installed".
-        games.sort(key=lambda g: (not g['installed'], not g['handler'], g['name'].lower()))
+        # Playable first, then "Get handler", then "Not installed"; in each,
+        # the most recently played first (Janus sessions or Steam's
+        # LastPlayed, played.py), then by name.
+        last = played.last_played()
+        games.sort(key=lambda g: (not g['installed'], not g['handler'],
+                                  -last.get(str(g['appid']), 0), g['name'].lower()))
         if games == self._all:
             return          # nothing new: don't rebuild the grid (it would re-animate)
         self._all = games
