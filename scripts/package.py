@@ -111,6 +111,17 @@ Files: vendor/quickjs/*
 Copyright: quickjs-ng authors
 License: MIT
  See {lib}/vendor/quickjs/quickjs_ng-0.16.0.1.dist-info/licenses/LICENSE
+
+Files: vendor/fonts/JanusSymbols-*.ttf
+Copyright: 2003 Bitstream, Inc. (Bitstream Vera); DejaVu changes are in public domain
+License: bitstream-vera
+ Glyphs from DejaVu Sans, renamed as the licence requires.
+ See {lib}/LICENSES/DejaVu-LICENSE.txt
+
+Files: vendor/fonts/JanusSymbolsExtra.otf
+Copyright: 2002-2012 GNU FreeFont contributors
+License: GPL-3+ with Special Font Exception
+ One glyph from GNU FreeSerif. See {lib}/LICENSES/FreeFont-LICENSE.txt
 """
 
 DEB_RECOMMENDS = ['gamescope', 'python3-xlib', 'psmisc']

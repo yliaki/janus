@@ -48,6 +48,28 @@ def _scrub_steam_env():
         os.environ.pop('LD_PRELOAD', None)
 
 
+def _use_symbol_fonts(app):
+    """Arrows and marks (◀ ▶ ▲ ▼ ✓ ✕ …) from Janus's own small fonts
+    (vendor/fonts/, scripts/make_symbol_font.py), tried before the UI font
+    for every character: otherwise Qt borrows them from whatever font has
+    them, which differs between systems (a colour-emoji font turns ▶ into an
+    emoji button). They hold only those symbols, so all other text still
+    comes from the system's UI font."""
+    from PySide6.QtGui import QFontDatabase
+    families = []
+    for f in sorted((_ROOT / 'vendor' / 'fonts').glob('JanusSymbols*')):
+        fid = QFontDatabase.addApplicationFont(str(f))
+        for fam in QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []:
+            if fam not in families:
+                families.append(fam)
+    if not families:
+        print('[bigpicture] symbol fonts missing: arrows use the system fonts', flush=True)
+        return
+    font = app.font()
+    font.setFamilies(families + [f for f in font.families() if f not in families])
+    app.setFont(font)
+
+
 def main():
     # SteamOS Game Mode (Steam's gamescope is the compositor, no KWin): run
     # ourselves again inside a nested KWin, which places the tiles. Before the
@@ -75,6 +97,7 @@ def main():
     app.setApplicationName('Janus')
     app.setDesktopFileName('janus-bigpicture')
 
+    _use_symbol_fonts(app)
     backend = Backend()
     gamepad = GamepadInput()
     pad_setup = SetupWizard(gamepad)
