@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://janus-split-screen.org/static/img/hero-masks.webp" width="200" alt="A split-screen monitor with a controller for each player">
+  <img src=".github/janus-hero.png" width="200" alt="A split-screen monitor with a controller for each player">
 </p>
 
 # Janus Split Screen
