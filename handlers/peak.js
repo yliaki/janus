@@ -1,5 +1,5 @@
-// PEAK — Unity, Proton. Validated two-pad 50/50 split on KWin Wayland
-// (WAYLAND.md). Same-host co-op via Goldberg INVITES, joining RUNNING
+// PEAK — Unity, Proton. Validated two-pad 50/50 split on KWin Wayland.
+// Same-host co-op via Goldberg INVITES, joining RUNNING
 // instances: all instances launch in parallel; clicking "Invite players" in
 // ANY instance calls ActivateGameOverlayInviteDialog(lobby), which gbe_fork
 // turns into a real InviteUserToLobby to every LAN friend (= the other

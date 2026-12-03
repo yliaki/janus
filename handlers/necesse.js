@@ -2,7 +2,7 @@
 // Steam's appinfo.vdf launch config, so executable auto-detection would find
 // the dedicated-server scripts instead. The handler states the JVM command.
 // Sheet mirrors the tuned GUI config (goldberg hybrid, overlay + LAN on,
-// debug build for lobby detection). See GAMES.md + NOTES.md.
+// debug build for lobby detection). See NOTES.md.
 Game.appid = 1169040;
 Game.name = "Necesse";
 Game.maxPlayers = 4;

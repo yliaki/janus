@@ -12,7 +12,7 @@ a git checkout. Commands are written for an installed Janus (`janus-cli …`); i
 `python3 src/host/main.py …` instead. Your handlers go in **`~/.config/janus/games/`**
 (`<game-name>.js`, or `<game-name>/handler.js` + `payload/`), next to the ones installed from
 the handler hub. Notes marked *(checkout)* only apply to Janus's own git repository (its
-`handlers/` development folder, `GAMES.md`, tests; `NOTES.md` is the maintainer's own notes),
+`handlers/` development folder, tests; `NOTES.md` is the maintainer's own notes),
 which an installed Janus doesn't include.
 
 A handler is done when, in a real `steam-split` session with one pad per tile:
@@ -307,8 +307,8 @@ In a 1920x540 tile most games draw their UI at half size. Options, cheapest firs
 - Share it: upload it on the handler hub (https://janus-split-screen.org/upload/, with an
   account; a moderator approves it before others can install it).
 - *(checkout)*: a dated NOTES.md section with the investigation (what failed and why, error
-  strings, file paths, offsets), the validated setup and a `steam-split` command line in
-  GAMES.md, CLAUDE.md only for new components, env vars or architecture; run
+  strings, file paths, offsets), the validated setup and a `steam-split` command line;
+  CLAUDE.md only for new components, env vars or architecture; run
   `python3 tests/test_scripting.py`; commit only when the maintainer asks.
 
 ## Handler cookbook (where to look)

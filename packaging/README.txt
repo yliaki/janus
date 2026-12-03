@@ -51,6 +51,6 @@ app/LICENSES/README.md.
 
 Game handlers
 -------------
-Every game needs a handler script. Janus comes with handlers for a number of
-games; write your own (or modified copies) in ~/.config/janus/games/ (see
-the README.txt there after installing).
+Every game needs a handler script. Get them from the handler hub
+(https://janus-split-screen.org, or Y in Janus Big Picture), or write your
+own in ~/.config/janus/games/ (see the README.txt there after installing).

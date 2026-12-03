@@ -44,7 +44,7 @@ Game.goldbergInvites = true;
 // forces this game's Steam Input layout (steam_input.force_layout), so Steam's
 // per-game remapping applies. Terraria never asks for ISteamInput itself.
 Game.steamInputFilter = false;
-// FNA3D's default Vulkan path doesn't present under gamescope (GAMES.md).
+// FNA3D's default Vulkan path doesn't present under gamescope.
 Game.extraEnv = {FNA3D_FORCE_DRIVER: "OpenGL"};
 
 const APPID = 105600;

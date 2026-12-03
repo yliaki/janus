@@ -18,7 +18,6 @@ Per-instance window identity comes from launching each gamescope with
 ``--backend sdl`` and ``SDL_VIDEO_WAYLAND_WMCLASS=janus-p<N>`` (the wayland
 backend hardcodes app_id "gamescope", so rules can't tell instances apart).
 
-See WAYLAND.md for the empirical background behind every choice here.
 """
 
 import atexit
