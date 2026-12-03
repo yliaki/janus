@@ -1,23 +1,23 @@
-# Janus Split Screen Handler Scripting — Environment Reference
-
-Status: **implemented** — CLI (`steam`, `steam-split`) **and** GUI. The GUI
-treats the handler sheet as the default for every setting and stores only
-explicit user overrides — see [GUI integration](#gui-integration).
+# Janus Split Screen Handler Scripting — Reference
 
 Each game Janus launches needs a *handler script*: a JavaScript file that encodes
 everything Janus needs to know about that game — a property sheet of launch
 options (`Game.*` globals) plus optional lifecycle callbacks invoked at fixed
-points in the launch pipeline. Handlers generalize what used to be hardcoded
-per-game quirks (Necesse's JVM command, Lethal Company's LAN-broadcast
-deadlock, Source's `-game` detection, Nuclear Throne's scout-era runtime).
-The design is modeled on Nucleus Co-Op's Jint-based handlers.
+points in the launch pipeline: a Java game's JVM command, a game whose netcode
+deadlocks on LAN discovery, an old native game that needs the scout runtime,
+how a game's UI fits a small tile. Both GUIs and the CLI use the same handler;
+the GUIs treat its sheet as the default for every setting and store only the
+user's explicit overrides (see [GUI integration](#10-gui-integration)). The
+design is modelled on Nucleus Co-Op's handlers.
 
 - Engine: **QuickJS** (quickjs-ng) via the `quickjs-ng` Python binding,
-  vendored in `vendor/quickjs/` (see its README). ~ES2023 JavaScript.
+  vendored in `vendor/quickjs/`. ~ES2023 JavaScript.
 - Implementation: `src/host/scripting.py` (`HandlerScript`), hooks wired in
-  `src/host/steam.py` (`launch_steam_game`), orchestration hooks in
-  `src/host/main.py` (`cmd_steam`) and `src/host/split_session.py`.
-- Unit tests: `python3 tests/test_scripting.py`.
+  `src/host/steam.py` (`launch_steam_game`), session hooks in
+  `src/host/main.py` and `src/host/split_session.py`.
+- Writing a handler for a new game, step by step:
+  [AGENTS_WRITE_HANDLERS.md](AGENTS_WRITE_HANDLERS.md). Share it on the
+  handler hub, <https://janus-split-screen.org>.
 
 ## 1. Handler files
 
@@ -25,7 +25,7 @@ Handlers are named after the game and declare the Steam appid they handle
 on a line of their own:
 
 ```js
-// handlers/content-warning.js
+// ~/.config/janus/games/content-warning.js
 Game.appid = 2881650;
 Game.name = "Content Warning";
 ```
@@ -43,36 +43,34 @@ That is the only place an **installed** Janus (zip or .deb) looks: Janus ships
 no handlers, they come from the handler hub, and you write your own or
 modified copies there too. A git checkout also reads the repo's development
 `handlers/` (same two forms), which wins over `~/.config/janus/games/` for the
-same appid; both GUIs then warn which one was chosen
-(`scripting.handler_conflict`). If two
-files in one directory claim the same appid, the first in name order wins
-and a warning is logged. Files from before the rename, named `<appid>.js`
-(or `<appid>/handler.js`), still match without a `Game.appid` line. A
-handler whose `Game.appid` disagrees with the game it is run for (e.g. via
-`--handler`) logs a warning.
+same appid; both GUIs then warn which one was chosen. If two files in one
+directory claim the same appid, the first in name order wins and a warning
+is logged. Files named `<appid>.js` (or `<appid>/handler.js`) also match
+without a `Game.appid` line. A handler whose `Game.appid` disagrees with the
+game it is run for (e.g. via `--handler`) logs a warning.
 
 A handler may bundle a **payload** directory (mods, config templates, DLLs)
 deployed at runtime with `Janus.deployPayload(dst)`:
 
 ```
-handlers/<game-name>/handler.js  ->  handlers/<game-name>/payload/
-<anything>/<game-name>.js        ->  <anything>/<game-name>.payload/
+<dir>/<game-name>/handler.js  ->  <dir>/<game-name>/payload/
+<dir>/<game-name>.js          ->  <dir>/<game-name>.payload/
 ```
 
 **Non-Steam games** (Minecraft through Prism Launcher) declare a string id
 instead of an appid, read the same way: `Game.id = "minecraft";` (lowercase
 letters, digits, `-`, `_`; a handler with a `Game.appid` is a Steam game even
 if it also sets `Game.id`). The id is used wherever an appid would be:
-`main.py steam minecraft …`, `~/.config/janus/games/minecraft.json`,
-`profiles/<id>/minecraft/`. See [Non-Steam games](#13-non-steam-games).
+`janus-cli steam minecraft …`, `~/.config/janus/games/minecraft.json`,
+`profiles/<id>/minecraft/`. See [Non-Steam games](#12-non-steam-games).
 
 `--handler PATH` overrides the search. **No handler → no launch**: Janus has
-no default behaviour for a game, so `scripting.load_handler`,
-`LauncherService.launch_config` and `steam.launch_steam_game` all refuse a
-game without one (Big Picture lists such games as "No handler" and offers the
-hub's). Get handlers from the handler hub (`main.py hub`, Big Picture Y). A *broken* handler (syntax error, hook exception
-before spawn) **fails the launch loudly** by design — it never silently
-degrades to defaults.
+no default behaviour for a game, so every launch path refuses a game without
+one (Big Picture shows an installed game whose handler is on the hub as "Get
+handler"). Get handlers from the handler hub (Big Picture: Y; desktop GUI:
+Get handlers…; `janus-cli hub`). A *broken* handler (syntax error, hook
+exception before spawn) **fails the launch loudly** by design — it never
+silently degrades to defaults.
 
 ## 2. Execution model
 
@@ -100,7 +98,7 @@ using them, not from the engine.
 
 Lowest to highest:
 
-1. **Built-in defaults** — current behavior with no handler.
+1. **Built-in defaults** — what Janus does when the sheet doesn't say.
 2. **Handler sheet** (`Game.*`) — the per-game "correct" configuration.
 3. **CLI flags** — a flag *changed from its argparse default* overrides the
    sheet. Limitation: explicitly passing a flag equal to its default (e.g.
@@ -126,12 +124,12 @@ comment instead of silently printing a command that behaves differently.
 Unknown non-function keys get a load-time typo warning but are preserved
 (handlers may stash their own state on `Game`).
 
-### Wired everywhere (CLI paths, effective today)
+### Fields (GUIs and CLI)
 
 | Global | Type | Maps to | Notes |
 |---|---|---|---|
 | `Game.appid` | int | handler discovery | **Required.** The Steam appid this handler is for. Must be a literal on its own line (`Game.appid = 550;`): discovery reads it without running the script. |
-| `Game.name` | str | display | Shown in the `[script] Loaded handler` line. |
+| `Game.name` | str | display | The game's name where Janus can't get it from Steam (a game that isn't installed, a non-Steam game). |
 | `Game.minimumJanusVersion` | str | version check | The oldest Janus that can run the handler, e.g. `"0.2"` (numeric parts; `0.2` = `0.2.0`; a build suffix like `+git…` is ignored). A literal on its own line, read **before** the script runs (`src/host/version.py`): an older Janus refuses to load the handler ("needs Janus 0.2 or newer — update Janus"). The handler hub stores it per version, and Janus's hub client installs the newest version it can run, never offering a version it can't as an update. Janus's own version: `version.BASE` (`1.0.0` + `+dev` in a checkout, the `VERSION` file in an installed copy). |
 | `Game.launchMessage` | str | launch message | Crucial information the players need **before** the game starts (e.g. "press a button on the controller, not the keyboard, at the title screen", or how to get into each other's game). Plain text, `\n` for line breaks. Big Picture shows it after Play (A = Play, B = back to the players screen; Start doesn't skip it); the desktop GUI asks Play/Cancel after Launch; the CLI prints it. Shown once per session, after the launch checks. Keep it short — it's read from the couch. Can depend on an option: set it after `Janus.addOption`, from `Janus.getOption(key)` (Factorio: one text per join mode). |
 | `Game.isolation` | str | `--isolation` | `none`/`prefix`/`secondary`/`full`. |
@@ -150,7 +148,7 @@ Unknown non-function keys get a load-time typo warning but are preserved
 | `Game.steamInput` | bool | input mode | Default `true`: the game works with **Steam Input** mode (Steam's virtual pads, filtered per instance by the hook). `false` = Janus input only. The user picks between the allowed modes (`SessionConfig.input_mode`: desktop GUI Settings → Game → Controller input, Big Picture Y → Controllers, CLI `--input janus|steam`); with only one allowed there's no choice. |
 | `Game.requireGamepadLayout` | bool | launch check | For games Steam treats as keyboard/mouse games ("Controllers Not Supported"): Steam's default layout for them drives the shared desktop pointer/keyboard, so every pad steers the focused tile and Steam makes no virtual pads. `true` = every launch path warns, naming the pads, unless each pad in the session has a **Gamepad** template for the game: the desktop GUI and Big Picture offer **Launch anyway** / Cancel (Big Picture: "Play anyway"), the CLI prints the warning and launches (Properties → Controller → layout → Templates → Gamepad). Steam stores that per physical controller in `steamapps/common/Steam Controller Configs/<account id>/config/configset_<vid>-<pid>-*.vdf` (`configset_N*<mac>.vdf` for Bluetooth Nintendo pads): `"<appid>" { "template" "…gamepad…" }`. Pads with no configset file or a workshop config aren't blocked (logged). `steam_input.check_gamepad_layout()`. Sven Co-op, Gamble With Your Friends. |
 | `Game.goldberg` | bool | `--goldberg` | |
-| `Game.goldbergNoOverlay` / `goldbergDisableLan` / `goldbergExperimental` / `goldbergDebug` | bool | matching flags | |
+| `Game.goldbergNoOverlay` / `goldbergDisableLan` / `goldbergDebug` | bool | matching flags | `goldbergDebug` = gbe_fork's debug build, which logs (needed by `goldbergAutoJoin`'s lobby detection). |
 | `Game.profileSaves` | bool | Big Picture labels | With `isolation = "none"`: the handler keeps saves per player profile itself (under `ctx.saveRoot`). Without it, Big Picture labels a `none` game's tiles "Shared saves". Set by Terraria, tModLoader, Factorio. |
 | `Game.goldbergLanguage` | str | goldberg config | Default `english`. |
 | `Game.goldbergInvites` | bool | goldberg steam_settings | In-game invites join **running** instances: "Invite players" in any instance makes gbe_fork send a real lobby invite to every other instance, which joins via `GameLobbyJoinRequested`. Writes empty `auto_send_invite.txt` + `auto_accept_invite.txt` into every `steam_settings/` gbe_fork reads (next to the Goldberg lib, and under `GseAppPath` with the debug build). Needs `goldbergDisableLan = false`. Replaces `goldbergAutoJoin` for games that call `ActivateGameOverlayInviteDialog`. |
@@ -171,7 +169,7 @@ Unknown non-function keys get a load-time typo warning but are preserved
 | `Game.reflow` | bool | `true` | **Dynamic players**: when one player's game quits (or is removed from Big Picture's running screen) while others play on, the remaining tiles are moved/resized to the layout for one player fewer (Big Picture: the layout remembered for that count, else the default). Each game keeps its resolution and is scaled into its new tile (letterboxed). `false` = the tiles stay where they are. |
 | `Game.lateJoin` | bool | `true` | **Dynamic players** (both GUIs): a controller that isn't playing joins the running session by holding **Start** for 1.5 s (with Steam Input only if nobody plays an identical pad), up to `Game.maxPlayers`: it gets a virtual pad, a new instance (lowest free instance number, never 1: that's the host role, the profile it played last if free) starts and every tile re-flows to the layout for one more player. With `Game.goldbergAutoJoin` it is launched with the host's lobby. `false` = nobody joins mid-session (for games whose instances can't meet once started). |
 | `Game.resizeGame` | string | none | **Dynamic players**: how the game follows a tile that changes size (else it keeps its resolution, letterboxed). `"window"`: Janus resizes the game's X window inside gamescope (native games that re-lay out on a resized window: Terraria/FNA). `"unity"`: the JanusUiScale BepInEx plugin (installed even at UI scale 1.0) calls `Screen.SetResolution` and keeps the game windowed (Proton Unity Mono games). `"unreal"`: UE4SS + the JanusUiFit Lua mod (installed even without the UI fit) run `r.SetRes <w>x<h>w` (Proton Unreal games). `"file"`: only `$JANUS_SIZE_FILE` (`WxH`, rewritten on every re-flow) for the handler's own mod. With any of them gamescope's own screen is monitor-sized and the game's window is its tile, so the game must start windowed at `ctx.width`×`ctx.height`. |
-| `Game.keyboardMouse` | object | none | For **keyboard-and-mouse-only games** (Janus input only): each player's controller drives a keyboard and mouse *inside their own gamescope* (`src/host/kbm.py`: XTest into that instance's X server, so nothing reaches the desktop or the other tiles, focus or not); the game gets no pad. `{leftStick: "wasd"\|"arrows"\|"mouse"\|null, rightStick: "mouse"\|…, mouseSpeed: 1400 (px/s at full tilt), deadzone: 0.2, keepPad: false, buttons: {a, b, x, y, lb, rb, lt, rt, back, start, guide, l3, r3, up, down, left, right: target}}`; a target is an X keysym name (`"space"`, `"Escape"`, `"Shift_L"`, `"Tab"`, `"e"`), `"mouse1"`/`"mouse2"`/`"mouse3"` (left/middle/right button), `"wheelup"`/`"wheeldown"` (repeats while held) or `"type:<text>"` (types it on press, for names a pad can't type). Set `Game.steamInput = false` with it. `keepPad: true`: the game **also** gets the pad (its private `/dev` keeps the virtual pad), for games with their own pad support that only lack a few keys or clicks (DDNet: Start = Esc, RT = click; set unused sticks to `null`). |
+| `Game.keyboardMouse` | object | none | For **keyboard-and-mouse-only games** (Janus input only): each player's controller drives a keyboard and mouse *inside their own gamescope* (`src/host/kbm.py`: through that gamescope's libei input socket, which also shows the game's cursor; XTest into its X server when libei is missing), so nothing reaches the desktop or the other tiles, focus or not; the game gets no pad. `{leftStick: "wasd"\|"arrows"\|"mouse"\|null, rightStick: "mouse"\|…, mouseSpeed: 1400 (px/s at full tilt), deadzone: 0.2, keepPad: false, buttons: {a, b, x, y, lb, rb, lt, rt, back, start, guide, l3, r3, up, down, left, right: target}}`; a target is an X keysym name (`"space"`, `"Escape"`, `"Shift_L"`, `"Tab"`, `"e"`), `"mouse1"`/`"mouse2"`/`"mouse3"` (left/middle/right button), `"wheelup"`/`"wheeldown"` (repeats while held) or `"type:<text>"` (types it on press, for names a pad can't type). Set `Game.steamInput = false` with it. `keepPad: true`: the game **also** gets the pad (its private `/dev` keeps the virtual pad), for games with their own pad support that only lack a few keys or clicks (DDNet: Start = Esc, RT = click; set unused sticks to `null`). |
 | `Game.unityRunInBackground` | bool | false | Unity (Mono, Proton): the JanusUiScale plugin keeps `Application.runInBackground` on (a Unity game that pauses while unfocused would freeze in every tile but the focused one). |
 | `Game.killOnClose` | [str] | session teardown | `pkill -f <name>` for each entry at `finish()`. |
 
@@ -187,7 +185,8 @@ equivalent flags, so there they parse but do nothing.
 `Game.lobbyConnectArg` (GUI sessions): template for the auto-join args
 appended to non-host instances, default `"+connect_lobby %LOBBY%"`
 (`%LOBBY%` = detected lobby ID). For full control define
-`Game.onLobbyDetected` instead. `Game.maxPlayers` is informational for now.
+`Game.onLobbyDetected` instead. `Game.maxPlayers` caps how many players can
+join a running session (`Game.lateJoin`).
 
 ## 5. Lifecycle callbacks
 
@@ -214,13 +213,13 @@ Firing order per instance, with the exact seam in `launch_steam_game`
 | `Game.onStop(session)` | Session end (normal exit or Ctrl-C), before `finish()` | Final cleanup. Soft. |
 | `Game.onLobbyDetected(ctx)` | GUI sessions with Goldberg auto-join: fires when the lobby watcher detects the host's lobby; `ctx = {appid, instance, lobbyId, numPlayers}` | Return `false` to launch the queued instances with **no** join args; return an argv array to replace `Game.lobbyConnectArg`; return nothing for the default. Soft. |
 
-After `onStop`, the host runs `HandlerScript.finish()` automatically:
-`Janus.backup` files are restored (reverse order), `Janus.spawn` helpers are
-killed, `Game.killOnClose` names are pkilled.
+After `onStop`, Janus cleans up automatically: `Janus.backup` files are
+restored (reverse order), `Janus.spawn` helpers are killed, `Game.killOnClose`
+names are pkilled.
 
-**Caveat**: teardown lives in the *launcher process* (`main.py`). Stop a
-session with Ctrl-C / SIGINT to the launcher — SIGKILLing it (or killing it
-via a pattern that matches its own `--gamescope=` argument…) skips restore.
+**Caveat**: the cleanup runs in Janus's own process (a GUI, or the CLI). Stop
+a session with Stop all (Alt+2) or Ctrl-C; killing Janus itself (SIGKILL)
+skips it.
 
 ## 6. The `ctx` object
 
@@ -248,7 +247,6 @@ Plain data, built per instance, updated between hooks:
 | `ctx.gameArgs` | Written by hooks: appended to the final command line after `play`. |
 | `ctx.pid` | Set from `onInstanceStarted` onward. |
 | `ctx.exitCode` | Set in `onInstanceExit`. |
-| `ctx.lobbyId` | Reserved (null until lobby wiring lands). |
 | `ctx.verbose` | Session verbose flag. |
 
 Only `ctx.gameArgs` and `ctx.env` mutations flow back to the host; other
@@ -263,7 +261,8 @@ error (`Janus.readFile: FileNotFoundError: ...`).
 (mirror-aware; install dir before the mirror exists).
 
 Logging & options:
-- `Janus.log(...args)` — prints `[script] ...` to the launch log.
+- `Janus.log(...args)` — prints `[script] ...` to Janus's output (the
+  terminal, or the GUI's stdout).
 - `Janus.warn(...args)` — tell the **user** about a problem: logged as
   `[script] WARNING: ...` and, in the GUI, shown as a **modal** warning
   dialog: the call blocks (and with it the hook and every other instance's
@@ -315,22 +314,22 @@ Filesystem:
   find/replace over the whole file, returns match count
 - `Janus.backup(p)` — snapshot now, **auto-restored at session end** (also
   restores "file did not exist"). Use before any edit you don't want to
-  survive the session (see the DDNet handler).
+  survive the session (the DDNet handler on the hub does this).
 
 Processes (argv arrays only — no shell strings, by design):
 - `Janus.run(argv, {cwd?, env?, timeout?=20})` → `{code, stdout, stderr}`
 - `Janus.spawn(argv, {cwd?, env?})` → pid; killed automatically at session end
 
-Actions and the web (mainly for non-Steam games' setup, section 13; the
+Actions and the web (mainly for non-Steam games' setup, section 12; the
 network calls are refused at load time, like the mutating ones):
 - `Janus.addAction(key, {label, description?, menu?=true, run: function (ctx) {...}})`
   — load time only. A button in the game's options (desktop GUI: Settings →
   Game → Setup; Big Picture: Y → Maintenance) when `menu` is true, and/or a
   setup step's fix (`Game.setupCheck` names it). `run(ctx)` gets the setup
-  ctx (section 13) and may return a string, shown to the user when it ends.
+  ctx (section 12) and may return a string, shown to the user when it ends.
   `Janus.error` inside it fails the action with exactly that message (no JS
   stack; any other exception is shown as `<label>: TypeError: …`). Runs on a
-  worker thread behind a progress popup; CLI: `main.py setup GAME --action KEY`.
+  worker thread behind a progress popup; CLI: `janus-cli setup GAME --action KEY`.
   A setup step that fails offers **Try again** (both GUIs); in Big Picture, B
   there (or on any setup step reached by picking the game) goes back to the
   games list, so nobody joins players for a game that can't start.
@@ -357,7 +356,7 @@ will *see* the edit — i.e. whether the path is mapped into the container:
 | Host path | Visible to the game? |
 |---|---|
 | `ctx.installDir` / `ctx.gameDir` (mirror) | Yes — on `PRESSURE_VESSEL_FILESYSTEMS_RW`. |
-| `ctx.home` | Yes — for isolated instances this is the *host* path of the isolated home (`~/.local/share/janus/profiles/<id>/<appid>/home`), mounted as `$HOME` in the container. Build home-relative paths from `ctx.home`, never `~`, and they work in every isolation mode (see the DDNet handler). |
+| `ctx.home` | Yes — for isolated instances this is the *host* path of the isolated home (`~/.local/share/janus/profiles/<id>/<appid>/home`), mounted as `$HOME` in the container. Build home-relative paths from `ctx.home`, never `~`, and they work in every isolation mode. |
 | `ctx.winePrefix` | Yes — host path of the instance's compatdata `pfx/`, shared into the container (smart-mode prefixes bind-mount the source compatdata too). |
 | Real `~` while home isolation is on | Editable, but **hidden from the game** — the container only sees `PRESSURE_VESSEL_HOME`. Writing `~/.config/...` for an isolated instance silently does nothing in-game. |
 | `/tmp` | Shared only when *not* isolating; isolated instances get a private tmp (`TMPDIR` → the instance's `var/tmp`). |
@@ -410,8 +409,8 @@ fine). An exception keeps the default line. Its `ctx` (no instance):
 | `saveSize` / `lastPlayed` | Bytes under `saveRoot` and the newest file's mtime (Unix seconds); `null` when it doesn't exist. |
 | `defaultText` | The line Janus would show, to extend (`` `3 worlds · ${ctx.defaultText}` ``). |
 
-`handlers/terraria.js` and `handlers/tmodloader.js` list the profile's characters
-and world count from the saves their `saves` option gives it.
+The Terraria and tModLoader handlers on the hub list the profile's characters
+and world count this way.
 
 Deleting a profile (Big Picture: Back on it in the panel, desktop: Profile →
 Delete profile) removes it **and everything under `profiles/<id>/`** for every
@@ -421,98 +420,68 @@ are never touched.
 
 ## 9. CLI usage
 
+`janus-cli` in an installed Janus (`python3 src/host/main.py` in a git
+checkout):
+
 ```bash
-# Handler picked up automatically (handlers/necesse.js supplies the JVM
-# command, steam-input filter and isolation — no flags needed):
-python3 src/host/main.py steam 1169040 -c 0
+# The handler is picked up automatically (Necesse's supplies the JVM command,
+# Steam Input filter and isolation — no flags needed):
+janus-cli steam 1169040 -c 0
 
 # Two-tile split, same handler:
-python3 src/host/main.py steam-split 1169040 --tile 0:0,0,1920,2160 --tile 1:1920,0,1920,2160
+janus-cli steam-split 1169040 --tile 0:0,0,1920,2160 --tile 1:1920,0,1920,2160
 
-# Handler options / explicit path:
-python3 src/host/main.py steam 1966720 -c 0 -o mods=yes
-python3 src/host/main.py steam 550 -c 0 --handler /path/to/experiment.js
+# Handler options / a handler you are working on:
+janus-cli steam 1966720 -c 0 -o mods=yes
+janus-cli steam 550 -c 0 --handler /path/to/experiment.js
 
 # Non-Steam game: set it up (asks before each fix; -y doesn't), or run an action
-python3 src/host/main.py setup minecraft
-python3 src/host/main.py setup minecraft --action update
-python3 src/host/main.py steam-split minecraft --tile 0:0,0,1920,540 --tile 1:0,540,1920,540
+janus-cli setup minecraft
+janus-cli setup minecraft --action update
+janus-cli steam-split minecraft --tile 0:0,0,1920,540 --tile 1:0,540,1920,540
 ```
 
 Env vars: `JANUS_SCRIPT_MEMORY_MB` (default 256).
 
-## 10. Shipped handlers (all tested 2026-08-30 unless noted)
+## 10. GUI integration
 
-| Handler | What it encodes | Verified |
-|---|---|---|
-| `handlers/ddnet.js` DDNet | DDNet's own pad support (absolute aim, binds on the command line) + `Game.keyboardMouse` `keepPad` for Start = Esc / RT = click; `play` starts the bundled `DDNet-Server` on 127.0.0.1 (`Janus.spawn`) and passes size, binds, name and `connect` as console commands on the command line; the owner's `settings_ddnet.cfg` `Janus.backup`'d | 2-tile session 2026-11-22 (fake pads): both on the local server, each pad drives only its tile, menus; online server |
-| `handlers/necesse.js` Necesse | `launchCommand` (JVM), `steamInputFilter`, isolation | single + 2-tile `steam-split`, JVM survives the steamworks4j crash window |
-| `handlers/left-4-dead-2.js` L4D2 | `steamInputFilter`, `-novid`, `play` adds `-w/-h` from tile | launch |
-| `handlers/nuclear-throne.js` Nuclear Throne | `exeName` (bypasses `run.sh`, which hardcodes `DISPLAY=:0`), **`runtime: "scout"`** (64-bit but needs scout's `libcrypto.so.1.0.0`), gamescope `-g --force-grab-cursor` | launch (fails without the handler) |
-| `handlers/rv-there-yet.js` RV There Yet? | `-dx11` (D3D12 rubber-bands under gamescope/NVIDIA) | launch; UE log shows `Command Line: -dx11` |
-| `handlers/lethal-company.js` Lethal Company | `goldberg` + `goldbergDisableLan` (netcode-deadlock fix), Unity screen args from tile | launch; mirror + `disable_lan_only=1` written with no CLI goldberg flags |
-| `handlers/peak.js` PEAK | isolation defaults only | not individually launched (identical path to other Proton games) |
-| `handlers/deep-rock-galactic.js` Deep Rock Galactic | Goldberg invites, per-profile `-UserDir=` in the prefix (save/config copied in once; save named by the profile's Steam ID), `mirrorExclude` for `FSD/Saved` + intro movies, `-dx11 -nohmd -nosplash -disablemodding`, tile `-ResX/-ResY` + ini, `onMirrorReady` writes `configs.app.ini` (`unlockAllDlc`, default off) | 2-tile `steam-split` 2026-10-08: invite → join → in host's rig |
-| `handlers/factorio.js` Factorio | Goldberg with per-profile `saves_folder_name` (Goldberg's emulated cloud holds player-data.json) seeded with the profile name as LAN name, `runtime: "none"` + `LD_LIBRARY_PATH` to the mirror's Goldberg lib, per-profile `-c config.ini` write-data (`ctx.saveRoot`), join mode `auto` (default): instance 1 `--host` (LAN-only `--server-settings`); `menu`: host picks a save in Factorio's Host dialog (preset via config.ini `[multiplayer-lobby]`), others are held in `play()` until it hosts, then `--mp-connect`; `buildEnvironment` drops `SteamAppId` so Steam doesn't apply Factorio's Steam Input config to the tiles | 2× `main.py steam`, headless gamescope 2026-10-08 (both modes); 2-tile KWin session: join + controllers |
-| `handlers/terraria.js` Terraria, `handlers/tmodloader.js` tModLoader | Same code in both (tModLoader adds its launch). Goldberg identity = the player's profile via `GseAppPath` steam_settings + a separate one for the Host & Play server (`JANUS_ARGV_ENV_MATCH=-autoshutdown`), `JANUS_GOLDBERG_INVITE_FIX` (gbe skips every invitee when the inviter is in no lobby), `saves` firstReal (the Steam account's player real, other profiles own saves) / isolated / copy-once, incl. Steam Cloud, under `ctx.saveRoot`; config.json (`Janus.backup`'d when real) always gets the tile size, windowed, and `VolumeMusic=0` for instances 2+ (restored when that profile plays as P1). tModLoader: `dotnet/dotnet tModLoader.dll`, .NET installed in `onGameResolved`, `mirrorCopyInstead` keeps Valve's md5-checked `libsteam_api.so`, `[app::paths]` for Terraria assets + workshop | 2-tile sessions 2026-10-09 (both games): Join via IP, Invite Friends, instance 2 music off |
-| `handlers/borderlands-2.js` Borderlands 2 | Native 32-bit Aspyr port: Goldberg + `onMirrorReady` writes `steam_interfaces.txt` (old SDK; crashes without), `configs.app.ini` listing the DLC with installed depots in the app manifest (`unlockDlc`, default on; listing all DLC crashes after character select), `mirrorExclude` of `megaintro.bik` (`skipNewGameIntro`, default on; works only because `mirrorCopyInstead` makes the binary + `steamassets/binaries` real copies — the game resolves its data dir through them), `play` sets `GseAppPath` to the mirror for the regular build, `-nostartupmovies -windowed -ResX/-ResY`, owner's `willowengine.ini` backed up | 2-tile `steam-split` 2026-10-16: both reach the menu, identities + friends correct |
-| `handlers/payday-2/` PAYDAY 2 | Valve's `steam_api64.dll` kept (`mirrorCopyInstead`, the exe verifies its DLLs) + gbe_fork ColdClientLoader/`steamclient64.dll` payload deployed into the prefix and launched via `buildCommand`; `-steammm`; per-tile `renderer_settings_dx11.xml`; `unlockAllDlc` | 2-tile `steam-split` 2026-10-16: both pads, lobby invite → join. Press a pad button at "Press any key" (a click/key locks the instance to keyboard+mouse) |
+The handler is the default, the per-game JSON config stores the user's
+overrides:
 
-`mirrorCopyInstead` / `mirrorExclude` / `goldbergLanguage` were verified directly against the
-Lethal Company install (real copies in the mirror, exclusions absent,
-identity INI written).
-
-## 11. GUI integration
-
-Implemented ("script is default, JSON stores overrides"):
-
-- **Tri-state settings** (`src/gui/widgets/global_settings.py`): every
+- **Tri-state settings** (desktop GUI, Settings → All settings): every
   session setting defaults to the handler sheet's value (built-in default
   when absent). Checkboxes are tristate — the square *partial* state means
   "default (from handler)"; combos gain a leading `default (...)` item;
   line edits use empty = default with the handler value as placeholder.
   A "Use handler defaults" button clears all overrides. Tooltips show the
   resolved default and its source.
-- **JSON schema** (`SessionConfig`): only explicit choices are recorded, as
-  `override_keys` (plus the effective values top-level, so files stay
-  readable). A JSON without `override_keys` is a **legacy config: every
-  stored value counts as an override** — pre-scripting behavior is
-  preserved exactly; it migrates to the new schema on next save.
-  `Janus.addOption` answers persist under `script_options`.
-- **Resolution** (`src/gui/models/config.py`): `SHEET_FIELD_MAP` +
-  `apply_script_defaults(config, sheet)` — user override > sheet >
-  built-in. `MainWindow._build_config` returns a config whose plain
-  attributes are always the effective launch values.
-- **Options UI**: the Settings panel has two tabs. **Game** (the default)
-  shows only the handler's `Janus.addOption` declarations (choice→combo,
-  bool→checkbox, int→spinbox, string→line edit; answers reach
-  `ctx.options`), or a "no game-specific options" note. **All settings**
-  is the tri-state list above, scrolled; its title shows the number of
-  overrides ("All settings (2)") so they aren't invisible while hidden.
-- **Session hooks**: `LauncherService` creates one `HandlerScript` per
-  session and passes it into `launch_steam_game` per instance (all
-  per-instance hooks fire from worker threads; `invoke()` serializes and
-  re-anchors path resolution from each ctx's `gameDir`, so parallel
-  instances with different mirrors are safe). `onAllStarted` fires when
-  every instance has reported a pid; `onInstanceExit` per exit;
-  `onStop` + `finish()` (backup restore, spawned-helper cleanup) exactly
-  once — on Stop All, on natural session end, and before a new launch.
-- **Lobby**: the hardcoded `+connect_lobby` append is replaced by
-  `Game.lobbyConnectArg` / `Game.onLobbyDetected` (see §5).
-- **User messages**: `Janus.warn`/`Janus.error` reach a modal dialog via
-  `HandlerScript.set_notify(cb, ui_thread)` → `LauncherService.scriptMessage`
-  (level, text, done) → `MainWindow._on_script_message`, which `exec()`s
-  the box then calls `done()`. The worker-thread hook waits on that (holding
-  the script lock); GUI-thread hooks (`onInstanceExit`, `onAllStarted`, ...)
-  that would block on the lock meanwhile are **skipped** instead of
-  deadlocking the dialog. `stop_all()` calls `release_waiters()` first. On
-  the CLI the `[script] WARNING:`/`ERROR:` log line is the only output.
+- **Saved config** (`~/.config/janus/games/<game>.json`): only explicit
+  choices are recorded, as `override_keys` (plus the effective values, so
+  the file stays readable). `Janus.addOption` answers are saved under
+  `script_options`.
+- **Options**: `Janus.addOption` declarations appear in the desktop GUI's
+  Settings → **Game** tab (choice → list, bool → checkbox, int → number,
+  string → text field) and under Big Picture's **Y → Options** on the players
+  screen; the answers reach `ctx.options`. The desktop GUI's **All settings**
+  tab is the tri-state list above; its title counts the overrides
+  ("All settings (2)").
+- **Session hooks**: one handler instance per session; per-instance hooks
+  run from worker threads, one at a time, so instances with different
+  mirrors are safe. `onAllStarted` fires once every instance has started,
+  `onInstanceExit` per exit, `onStop` and the cleanup exactly once (Stop
+  all, the session ending by itself, or a new launch).
+- **Lobby**: `Game.lobbyConnectArg` / `Game.onLobbyDetected` (see §5).
+- **Messages**: `Janus.warn` / `Janus.error` show a dialog the hook waits
+  on (§7). Hooks that run on the GUI thread (`onInstanceExit`,
+  `onAllStarted`, …) are skipped while another hook waits on a dialog,
+  rather than freezing the GUI. On the CLI the message is printed.
 - A broken handler shows a red indicator in Settings (tooltip = error) and
   blocks launch with a clear message.
 
-Not wired: the CLI still ignores per-game JSON configs (unchanged).
+The CLI doesn't read the per-game JSON configs: there the sheet and the
+flags decide.
 
-## 12. Design notes & known limitations
+## 11. Design notes & known limitations
 
 - **No CPU watchdog** (binding limitation above). Memory limit works.
 - **`onMirrorReady` only fires with a mirror** (Goldberg, or BepInEx via
@@ -520,8 +489,8 @@ Not wired: the CLI still ignores per-game JSON configs (unchanged).
   own — never the real install dir — and pair with `Janus.backup`).
 - `buildCommand` return values are runtime-wrapped like `launchCommand`;
   `Game.runtime` applies to both.
-- The `+connect_lobby` append and lobby detection remain GUI-only; the
-  engine-side hook exists but never fires on the CLI today.
+- Lobby detection and auto-join (`goldbergAutoJoin`, `onLobbyDetected`) are
+  GUI-only: `onLobbyDetected` never fires on the CLI.
 - Sheet fields are merged into CLI args by comparing flags against their
   argparse defaults (`scripting.effective`); an explicit flag equal to its
   default cannot override the sheet.
@@ -530,9 +499,8 @@ Not wired: the CLI still ignores per-game JSON configs (unchanged).
 - `Game.extraEnv` never overrides variables already present in the user's
   real environment (or injected by the GUI) — user env > script, matching
   the toggle fields.
-- The design is modelled on Nucleus Co-Op's handlers.
 
-## 13. Non-Steam games
+## 12. Non-Steam games
 
 A handler with `Game.id` (no `Game.appid`) is a non-Steam game
 (`src/host/nonsteam.py`). Nothing comes from Steam: no manifest, Steam
@@ -548,7 +516,7 @@ game under `~/.local/share/janus/games/<id>/` (`ctx.gameDir` =
 | Global | Meaning |
 |---|---|
 | `Game.id` | **Required.** The game's id, a literal on its own line. |
-| `Game.setupCheck(ctx)` | Is the game ready to launch? Return `{ready: true, status?}` (status: a line the GUIs show, e.g. the installed version), or `{ready: false, message, action?}`: *message* says what's missing, *action* the `Janus.addAction` key that fixes it. No hook = always ready. Run when the game is selected, before every launch and after each action. The GUIs show the message with the action as a button (Big Picture: A runs it, then the next step is checked; desktop: a question, and the Settings → Game → Setup box); the CLI: `main.py setup GAME [-y]` runs the fixes in order. A launch refuses while not ready. |
+| `Game.setupCheck(ctx)` | Is the game ready to launch? Return `{ready: true, status?}` (status: a line the GUIs show, e.g. the installed version), or `{ready: false, message, action?}`: *message* says what's missing, *action* the `Janus.addAction` key that fixes it. No hook = always ready. Run when the game is selected, before every launch and after each action. The GUIs show the message with the action as a button (Big Picture: A runs it, then the next step is checked; desktop: a question, and the Settings → Game → Setup box); the CLI: `janus-cli setup GAME [-y]` runs the fixes in order. A launch refuses while not ready. |
 | `Game.owner(ctx)` | `{name, label}` of the account that plays as the **owner** profile instead of the Steam account (Minecraft: the Microsoft account signed into Prism, label `"Microsoft account"`). The GUIs show the name and label for the owner, and `ctx.profile.name` / `ctx.players[].profile.name` carry it. |
 | `Game.art(ctx)` | `{cover, hero, logo}`: https URLs of the game's artwork (cover = portrait like Steam's library capsule, hero = wide banner without title, logo = transparent title logo; any may be missing). Big Picture downloads them in the background into `<game dir>/art/` when missing or a month old (`nonsteam.fetch_art`), like Steam's own art cache: fetched to the user's machine, never shipped. They win over art in the handler's payload. Minecraft: the Microsoft Store catalog's Poster and SuperHeroArt. |
 | `Game.buildCommand(ctx)` | **Required**: the argv to run (absolute paths: there's no install-dir resolution). Session game args and `ctx.gameArgs` from `play` are appended. |
@@ -563,7 +531,7 @@ The setup ctx (setupCheck, owner, actions) has `appid` (= the id),
 Hook order per instance: `buildEnvironment` → `buildCommand` → `play` →
 spawn → `onInstanceStarted`; session hooks as for Steam games.
 
-`handlers/minecraft/handler.js` is the worked example: downloads Prism
+The Minecraft handler on the hub is the worked example: it downloads Prism
 Launcher's portable build, signs in (or copies the account of the user's
 own Prism), installs the newest Minecraft that Controlify supports from
 Modrinth + Fabric meta, and gives every player their own Prism data dir.
