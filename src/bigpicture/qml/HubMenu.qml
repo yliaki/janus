@@ -48,6 +48,9 @@ HubBox {
         hub.openMenu()
     }
 
+    // Keep the chosen row in view on a short screen.
+    onCurChanged: Qt.callLater(() => root.show(menuRows.itemAt(cur)))
+
     function close() { visible = false }
 
     function choose() {
@@ -75,6 +78,7 @@ HubBox {
         width: parent.width
         spacing: Theme.px(8)
         Repeater {
+            id: menuRows
             model: root.items
             delegate: Rectangle {
                 id: row

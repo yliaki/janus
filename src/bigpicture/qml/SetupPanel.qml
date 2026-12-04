@@ -10,6 +10,12 @@ Rectangle {
     visible: padSetup.active
     MouseArea { anchors.fill: parent }        // nothing behind takes clicks
 
+    // Keep the selected pad in view when the list scrolls.
+    Connections {
+        target: padSetup
+        function onCurrentChanged() { Qt.callLater(() => body.show(padRows.itemAt(padSetup.current))) }
+    }
+
     Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - Theme.px(120), Theme.px(1000))
@@ -23,8 +29,12 @@ Rectangle {
             id: col
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: Theme.px(32) }
             spacing: Theme.px(18)
+            readonly property bool listing: padSetup.choosing && padSetup.confirming === ""
+            readonly property bool recording: !padSetup.choosing && padSetup.message === ""
+            readonly property var curChoice: padSetup.choices[padSetup.current]
 
             Text {
+                id: head
                 width: parent.width
                 text: padSetup.confirming !== "" ? "Remove mapping"
                 : padSetup.choosing ? "Set up a controller"
@@ -34,6 +44,17 @@ Rectangle {
                 font.pixelSize: Theme.px(32)
                 font.bold: true
             }
+
+            // Everything between the title and the buttons scrolls when it
+            // doesn't fit (many pads, a short screen).
+            ScrollArea {
+                id: body
+                width: col.width
+                maxHeight: Math.max(Theme.px(80), root.height - Theme.px(120 + 64)
+                                    - head.implicitHeight - foot.implicitHeight - 2 * col.spacing)
+              Column {
+                width: body.width
+                spacing: col.spacing
 
             // 0. Removing a Janus mapping: are you sure?
             Text {
@@ -47,7 +68,6 @@ Rectangle {
             }
 
             // 1. Which pad
-            readonly property bool listing: padSetup.choosing && padSetup.confirming === ""
             Text {
                 visible: padSetup.info !== "" && col.listing
                 width: parent.width
@@ -65,6 +85,7 @@ Rectangle {
                 font.pixelSize: Theme.px(20)
             }
             Repeater {
+                id: padRows
                 model: col.listing ? padSetup.choices : []
                 delegate: Rectangle {
                     required property var modelData
@@ -162,11 +183,16 @@ Rectangle {
                 font.pixelSize: Theme.px(24)
             }
 
+              }
+            }
+
             // Hints. While recording (and while trying the result out) the pad
             // being set up only answers, so the hints say what steers instead;
             // with no other pad they're clickable buttons (keyboard keys shown).
-            readonly property bool recording: !padSetup.choosing && padSetup.message === ""
-            readonly property var curChoice: padSetup.choices[padSetup.current]
+            Column {
+                id: foot
+                width: col.width
+                spacing: col.spacing
             Text {
                 visible: col.recording
                 width: parent.width
@@ -177,7 +203,8 @@ Rectangle {
                 color: Theme.dim
                 font.pixelSize: Theme.px(17)
             }
-            Row {
+            Flow {      // wraps rather than run past the box
+                width: col.width
                 spacing: Theme.px(34)
                 // Picking a pad / confirming a removal: any pad steers.
                 ButtonHint { btn: "updown"; label: "Choose"; visible: col.listing && !inputMode.mouse }
@@ -196,6 +223,7 @@ Rectangle {
                 ButtonHint { btn: "start"; label: "Finish"; visible: padSetup.testing }
                 // Done / failed, nothing being tested: every pad steers again.
                 ButtonHint { btn: "a"; label: "OK"; visible: padSetup.message !== "" && !padSetup.testing }
+            }
             }
         }
     }

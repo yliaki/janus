@@ -471,6 +471,8 @@ Item {
     Text {
         anchors { top: pads.bottom; topMargin: Theme.px(4); horizontalCenter: parent.horizontalCenter }
         visible: gamepad.unknownPads.length > 0
+        width: Math.min(implicitWidth, root.width - Theme.px(80))
+        elide: Text.ElideMiddle         // many pads: the hint at the end stays
         text: "Not recognised: " + gamepad.unknownPads.map(p => p.name).join(", ")
               + "  ·  Options → Set up a controller"
         color: Theme.warning

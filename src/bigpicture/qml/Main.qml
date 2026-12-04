@@ -30,6 +30,11 @@ Window {
             // nothing dismisses a running action ("busy").
             const lvl = backend.messageLevel
             if (lvl === "busy") return
+            // A long message scrolls.
+            if (btn === "up" || btn === "down") {
+                msgScroll.scrollBy((btn === "down" ? 1 : -1) * Theme.px(120))
+                return
+            }
             if (lvl === "launch" || lvl === "launch-warning" || lvl === "setup" || lvl === "choice" || lvl === "remove") {
                 if (btn === "a") backend.dismissMessage()
                 else if (btn === "b") backend.cancelMessage()
@@ -173,6 +178,7 @@ Window {
                 width: parent.width - Theme.px(64)
                 spacing: Theme.px(20)
                 Text {
+                    id: msgTitle
                     width: parent.width
                     text: msgPopup.level === "error" ? "Error"
                         : msgPopup.level === "launch" ? "Before you play " + backend.gameName
@@ -186,6 +192,17 @@ Window {
                     font.pixelSize: Theme.px(30)
                     font.bold: true
                 }
+                // The text scrolls when it's taller than the screen allows;
+                // the title and the buttons stay.
+                ScrollArea {
+                    id: msgScroll
+                    width: parent.width
+                    maxHeight: Math.max(Theme.px(80), msgPopup.height - Theme.px(80 + 64)
+                                        - msgTitle.implicitHeight - msgHints.implicitHeight - 2 * msgCol.spacing)
+                    Connections {
+                        target: backend
+                        function onMessageChanged() { msgScroll.toTop() }
+                    }
                 Text {
                     width: parent.width
                     text: backend.messageText
@@ -195,7 +212,9 @@ Window {
                     lineHeight: 1.15
                     font.pixelSize: Theme.px(msgPopup.level === "launch" ? 26 : 22)
                 }
+                }
                 Row {
+                    id: msgHints
                     spacing: Theme.px(32)
                     ButtonHint {
                         btn: "a"
@@ -210,6 +229,7 @@ Window {
                         label: "Back"
                         visible: msgPopup.question
                     }
+                    ButtonHint { btn: "updown"; label: "Scroll"; visible: msgScroll.scrolls && !inputMode.mouse }
                 }
             }
         }

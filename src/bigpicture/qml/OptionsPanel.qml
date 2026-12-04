@@ -29,7 +29,12 @@ Rectangle {
         current = 0
         editing = false
         visible = true
+        list.toTop()
     }
+
+    // Keep the selected option in view when the list scrolls.
+    onCurrentChanged: Qt.callLater(showCurrent)
+    function showCurrent() { list.show(optRows.itemAt(current)) }
 
     function close() {
         if (editing) stopEditing(false)
@@ -88,7 +93,7 @@ Rectangle {
     Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - Theme.px(120), Theme.px(1100))
-        height: Math.min(parent.height - Theme.px(120), col.implicitHeight + Theme.px(64))
+        height: col.implicitHeight + Theme.px(64)
         radius: Theme.px(16)
         color: Theme.panel
         border.color: Theme.line
@@ -102,6 +107,7 @@ Rectangle {
             spacing: Theme.px(10)
 
             Text {
+                id: head
                 text: root.title
                 color: Theme.text
                 font.pixelSize: Theme.px(32)
@@ -109,7 +115,18 @@ Rectangle {
                 bottomPadding: Theme.px(8)
             }
 
+            // The options scroll; the title, the description and the buttons stay.
+            ScrollArea {
+                id: list
+                width: col.width
+                maxHeight: Math.max(Theme.px(64), root.height - Theme.px(120 + 64)
+                                    - head.implicitHeight - foot.implicitHeight - 2 * col.spacing)
+              Column {
+                id: optCol
+                width: list.width
+                spacing: col.spacing
             Repeater {
+                id: optRows
                 model: root.opts
                 delegate: Column {
                     id: entry
@@ -117,7 +134,7 @@ Rectangle {
                     required property int index
                     // While editing, only the option being edited stays.
                     visible: !root.editing || index === root.current
-                    width: col.width
+                    width: optCol.width
 
                     // Section header where the group changes (handler options
                     // first, then Janus's built-in "Display" rows).
@@ -137,7 +154,7 @@ Rectangle {
                     readonly property var modelData: entry.modelData
                     readonly property int index: entry.index
                     readonly property bool sel: index === root.current
-                    width: col.width
+                    width: optCol.width
                     height: Theme.px(64)
                     radius: Theme.px(10)
                     color: sel ? Theme.panel2 : "transparent"
@@ -229,6 +246,14 @@ Rectangle {
                 }
             }
 
+              }
+            }
+
+            Column {
+                id: foot
+                width: col.width
+                spacing: col.spacing
+
             // Text editor for the selected string option.
             Rectangle {
                 visible: root.editing
@@ -272,7 +297,8 @@ Rectangle {
                 font.pixelSize: Theme.px(19)
             }
 
-            Row {
+            Flow {      // wraps rather than run past the box
+                width: col.width
                 topPadding: Theme.px(14)
                 spacing: Theme.px(36)
                 ButtonHint { btn: "updown"; label: "Choose"; visible: !root.editing && !inputMode.mouse }
@@ -283,6 +309,7 @@ Rectangle {
                 ButtonHint { btn: "lbrb"; label: "Cursor"; visible: root.editing && !inputMode.mouse }
                 ButtonHint { btn: "start"; label: "Save"; visible: root.editing; key: "Enter" }
                 ButtonHint { btn: "b"; label: root.editing ? "Cancel" : "Close" }
+            }
             }
         }
     }

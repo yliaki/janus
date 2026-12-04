@@ -19,11 +19,13 @@ Item {
     }
 
     Column {
+        id: col
         anchors.centerIn: parent
         width: Math.min(parent.width - Theme.px(112), Theme.px(1100))
         spacing: Theme.px(24)
 
         Item {
+            id: header
             width: parent.width
             height: logo.visible ? Theme.px(110) : name.implicitHeight
             Image {
@@ -49,11 +51,23 @@ Item {
         }
 
         Text {
+            id: state
             text: backend.launching ? "Starting the games…" : "Playing"
             color: Theme.dim
             font.pixelSize: Theme.px(24)
         }
 
+        // Up to 8 players: their rows scroll rather than push Stop all (the
+        // only way to stop with the mouse) off the screen.
+        ScrollArea {
+            id: rows
+            width: col.width
+            maxHeight: root.height - Theme.px(80) - header.height - state.implicitHeight
+                       - stopButton.height - (joinText.visible ? joinText.implicitHeight + col.spacing : 0)
+                       - altText.implicitHeight - 4 * col.spacing
+          Column {
+            width: rows.width
+            spacing: col.spacing
         Repeater {
             model: backend.sessionRows
             delegate: Rectangle {
@@ -152,7 +166,11 @@ Item {
             }
         }
 
+          }
+        }
+
         Rectangle {
+            id: stopButton
             width: Theme.px(320)
             height: Theme.px(72)
             radius: Theme.px(12)
@@ -175,6 +193,7 @@ Item {
         }
 
         Text {
+            id: joinText
             visible: backend.joinHint !== ""
             text: backend.joinHint
             color: Theme.accent
@@ -182,6 +201,7 @@ Item {
         }
 
         Text {
+            id: altText
             text: "Alt+2 stops all games from anywhere · Alt+1 releases the mouse from a game"
             color: Theme.dim
             font.pixelSize: Theme.px(20)

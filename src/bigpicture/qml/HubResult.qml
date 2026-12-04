@@ -14,9 +14,11 @@ HubBox {
     accent: res && res.error ? Theme.danger : Theme.accent
     title: res ? res.title : ""
     onBackdropClicked: hub.dismissResult()
+    onResChanged: toTop()
 
     function handle(btn, js) {
         if (btn === "a" || btn === "b" || btn === "start") hub.dismissResult()
+        else if (btn === "up" || btn === "down") scrollBy((btn === "down" ? 1 : -1) * Theme.px(120))
     }
 
     Column {
@@ -45,8 +47,6 @@ HubBox {
                 Text {
                     width: parent.width
                     wrapMode: Text.Wrap
-                    maximumLineCount: 6
-                    elide: Text.ElideRight
                     text: modelData.names.join(", ")
                     color: Theme.text
                     font.pixelSize: Theme.px(20)
@@ -56,6 +56,7 @@ HubBox {
     }
 
     hints: [
-        ButtonHint { btn: "a"; label: "OK" }
+        ButtonHint { btn: "a"; label: "OK" },
+        ButtonHint { btn: "updown"; label: "Scroll"; visible: root.scrolls && !inputMode.mouse }
     ]
 }

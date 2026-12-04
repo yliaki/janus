@@ -40,6 +40,8 @@ Rectangle {
         current = Math.max(0, rows.findIndex(r => r.id === mine))
         backend.refreshProfileInfo()
         visible = true
+        list.toTop()
+        Qt.callLater(showCurrent)
     }
 
     function close() {
@@ -107,10 +109,15 @@ Rectangle {
         }
     }
 
+    // Keep the selected profile in view when the list scrolls.
+    onCurrentChanged: Qt.callLater(showCurrent)
+    function showCurrent() { list.show(profileRows.itemAt(current)) }
+
     Rectangle {
+        id: box
         anchors.centerIn: parent
         width: Math.min(parent.width - Theme.px(120), Theme.px(900))
-        height: Math.min(parent.height - Theme.px(120), col.implicitHeight + Theme.px(64))
+        height: col.implicitHeight + Theme.px(64)
         radius: Theme.px(16)
         color: Theme.panel
         border.color: root.pcolor
@@ -124,6 +131,7 @@ Rectangle {
             spacing: Theme.px(10)
 
             Text {
+                id: head
                 text: root.editMode === "new" ? "New player"
                       : root.editMode === "rename" ? "Rename " + root.cur.name
                       : root.editMode === "delete" ? "Delete " + root.cur.name + "?"
@@ -134,7 +142,18 @@ Rectangle {
                 bottomPadding: Theme.px(8)
             }
 
+            // The profiles scroll; the title, the text below and the buttons stay.
+            ScrollArea {
+                id: list
+                width: col.width
+                maxHeight: Math.max(Theme.px(76), root.height - Theme.px(120 + 64)
+                                    - head.implicitHeight - foot.implicitHeight - 2 * col.spacing)
+              Column {
+                id: rowsCol
+                width: list.width
+                spacing: col.spacing
             Repeater {
+                id: profileRows
                 model: root.rows
                 delegate: Rectangle {
                     id: row
@@ -144,7 +163,7 @@ Rectangle {
                     readonly property bool other: modelData.takenBy > 0 && modelData.takenBy !== root.number
                     visible: !root.editing || (sel && (root.editMode === "rename" || root.editMode === "delete"))
                     readonly property string info: modelData.info || ""
-                    width: col.width
+                    width: rowsCol.width
                     height: Theme.px(info !== "" ? 76 : 60)
                     radius: Theme.px(10)
                     color: sel ? Theme.panel2 : "transparent"
@@ -198,6 +217,14 @@ Rectangle {
                     }
                 }
             }
+
+              }
+            }
+
+            Column {
+                id: foot
+                width: col.width
+                spacing: col.spacing
 
             Text {
                 visible: root.editMode === "delete"
@@ -273,7 +300,8 @@ Rectangle {
                 font.pixelSize: Theme.px(19)
             }
 
-            Row {
+            Flow {      // wraps rather than run past the box
+                width: col.width
                 topPadding: Theme.px(14)
                 spacing: Theme.px(36)
                 ButtonHint { btn: "updown"; label: "Choose"; visible: !root.editing && !inputMode.mouse }
@@ -283,6 +311,7 @@ Rectangle {
                 ButtonHint { btn: "back"; label: "Delete"; key: "Del"; visible: !root.editing && root.canDelete }
                 ButtonHint { btn: "start"; label: root.editMode === "delete" ? "Delete" : "Save"; visible: root.editing; key: "Enter" }
                 ButtonHint { btn: "b"; label: root.editing ? "Cancel" : "Close" }
+            }
             }
         }
     }
