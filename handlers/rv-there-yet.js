@@ -1,13 +1,18 @@
-// RV There Yet? — Unreal Engine, Proton. Must force -dx11: the D3D12/VKD3D
-// default rubber-bands hard under gamescope on NVIDIA (NOTES.md). Wired pad
+// RV There Yet? — Unreal Engine, Proton. "Renderer" option: dx12 (default)
+// or dx11. dx11 used to be forced (D3D12/VKD3D rubber-banded under gamescope
+// on NVIDIA, NOTES.md), but dx11 crashes after driving a while; dx12 ran a
+// 2-player session without crash or visible rubber-banding (2026-12-05).
+// The game has no Vulkan RHI of its own (-vulkan refuses to start). Wired pad
 // preferred (wireless Xbox pads renumber evdev on reconnect). Sheet mirrors
 // the tuned GUI config; -ResX/-ResY come from the tile in play().
+Game.minimumJanusVersion = "1.0.1";  // older Janus kept a saved -dx11 next to the
+                                     // renderer option's flag ("mutually exclusive")
 Game.appid = 3949040;
 Game.name = "RV There Yet?";
 Game.launchMessage =
   "To play together: one player hosts a game and uses the invite button; " +
   "the others join automatically.";
-Game.gameArgs = "-dx11 -fullscreen";
+Game.gameArgs = "-fullscreen";
 Game.exeName = "Ride-Win64-Shipping.exe";   // UE4SS (unrealUiFit) goes next to it
 Game.isolation = "prefix";
 Game.borderless = false;
@@ -23,7 +28,16 @@ Game.resizeGame = "unreal";       // re-flow: the UE4SS mod runs r.SetRes to its
 Game.steamInputFilter = true;
 Game.kwinKeepAbove = false;
 
+Janus.addOption("renderer", {
+  label: "Renderer",
+  description: "dx12: DirectX 12 (VKD3D-Proton). dx11: DirectX 11 (DXVK), " +
+               "the earlier default (crashed after driving a while). Both run on Vulkan under Proton; the game has " +
+               "no Vulkan renderer of its own (-vulkan: \"the project is not " +
+               "configured to support it\").",
+  type: "choice", choices: ["dx12", "dx11"], default: "dx12"});
+
 Game.play = function (ctx) {
+  ctx.gameArgs.push("-" + (ctx.options.renderer || "dx12"));
   if (ctx.width && ctx.height) {
     ctx.gameArgs.push("-ResX=" + ctx.width, "-ResY=" + ctx.height);
   }
