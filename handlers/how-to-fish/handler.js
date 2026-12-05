@@ -43,6 +43,12 @@ Game.steamStubExes = ["How to Fish/How to Fish.exe"];
 Game.unityUiScale = true;
 Game.resizeGame = "unity";        // re-flow: the plugin resizes it to its new tile
 
+// The game hides and locks the cursor in its menus for a "Gamepad" control
+// scheme and never shows it again when the mouse is used: the tile that had
+// the pad when the main menu came up had no mouse cursor there. The plugin
+// shows it again on mouse use (source + build.sh in plugin/).
+Game.bepinexPlugins = ["JanusCursorFix.dll"];
+
 Game.play = function (ctx) {
   if (ctx.width && ctx.height) {
     ctx.gameArgs.push("-screen-fullscreen", "0",

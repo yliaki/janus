@@ -321,14 +321,14 @@ Get any of these from the hub to read them (`janus-cli hub get <appid>` → `~/.
 | ColdClient (game checks its steam_api), DLL injection, IL2CPP UI scale, Unity registry resolution | `gunfire-reborn/` |
 | ColdClient, "press any key" input lock, renderer XML per tile | `payday-2/` |
 | Real Steam ticket for Photon, binary patch of a game DLL | `content-warning.js` |
-| SteamStub unpacking | `how-to-fish.js`, `palworld.js` |
+| SteamStub unpacking | `how-to-fish/handler.js`, `palworld.js` |
 | Local dedicated server, `killOnClose`, real Steam account | `palworld.js` |
 | Per-profile saves with `isolation: "none"`, music muting, Host & Play server env | `terraria.js`, `tmodloader.js` |
 | `Game.profileInfo` (save names in the profile menus) | `terraria.js`, `tmodloader.js` |
 | Join-mode options, map creation with `Janus.run`, Factorio's own LAN | `factorio.js` |
 | `-UserDir=` per player, save + config import, DLC config | `deep-rock-galactic.js` |
 | Unreal UI scale | `deep-rock-galactic.js`, `rv-there-yet.js`, `kletka.js`, `palworld.js` |
-| Unity Mono UI scale (BepInEx) | `how-to-fish.js`, `lethal-company.js`, `content-warning.js` |
+| Unity Mono UI scale (BepInEx) | `how-to-fish/handler.js`, `lethal-company.js`, `content-warning.js` |
 | Explicit launch command (Java) | `necesse.js` |
 | Scout runtime for old native games | `nuclear-throne.js` |
 | GoldSrc listen server + `+connect` with no menus, mirror cfg/userconfig edits, `requireGamepadLayout` | `sven-coop.js` |
