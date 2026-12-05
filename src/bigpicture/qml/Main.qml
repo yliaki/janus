@@ -29,7 +29,11 @@ Window {
             // A non-Steam game's setup step works the same (A = its fix);
             // nothing dismisses a running action ("busy").
             const lvl = backend.messageLevel
-            if (lvl === "busy") return
+            if (lvl === "busy") {
+                // Only a cancellable action (B); nothing else dismisses it.
+                if (btn === "b" && backend.messageCancellable) backend.cancelMessage()
+                return
+            }
             // A long message scrolls.
             if (btn === "up" || btn === "down") {
                 msgScroll.scrollBy((btn === "down" ? 1 : -1) * Theme.px(120))
@@ -152,7 +156,8 @@ Window {
     // handler's launch message (Game.launchMessage) between Play and the launch;
     // "launch-warning" a warning at that point (e.g. a missing Steam runtime).
     // A non-Steam game: "setup" = a setup step (A runs its fix), "busy" = an
-    // action running (its progress, no buttons), "info" = what it did.
+    // action running (its progress; B = Cancel when it can be cancelled, e.g.
+    // a game's first start through Steam), "info" = what it did.
     Rectangle {
         id: msgPopup
         readonly property string level: backend.messageLevel
@@ -226,8 +231,8 @@ Window {
                     }
                     ButtonHint {
                         btn: "b"
-                        label: "Back"
-                        visible: msgPopup.question
+                        label: msgPopup.level === "busy" ? "Cancel" : "Back"
+                        visible: msgPopup.question || backend.messageCancellable
                     }
                     ButtonHint { btn: "updown"; label: "Scroll"; visible: msgScroll.scrolls && !inputMode.mouse }
                 }

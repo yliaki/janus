@@ -1527,19 +1527,29 @@ class Backend(QObject):
         if game is not None and first_run.needed(game, script):
             if script is not None:
                 script.finish()
-            self._show_message('busy', first_run.message(game), lambda: None)
+            cancel = threading.Event()
+
+            def on_cancel():
+                cancel.set()
+                self._on_action_progress('Cancelling…')
+            self._show_message('busy', first_run.message(game), lambda: None,
+                               cancel=on_cancel)
 
             def work():
-                err = first_run.run(game, progress=self._actionProgress.emit)
+                err = first_run.run(game, progress=self._actionProgress.emit,
+                                    cancelled=cancel.is_set)
                 self._firstRunDone.emit(err or '')
             threading.Thread(target=work, daemon=True, name='first-run').start()
             return ''
         return checked(cinput.resolve(script, config.input_mode or None))
 
     def _on_first_run_done(self, err):
+        import first_run
         if self._message is not None and self._message[0] == 'busy':
             self._message = None
             self.messageChanged.emit()
+        if err == first_run.CANCELLED:
+            return
         if err:
             self._show_message('error', err, lambda: None)
         else:
@@ -1682,7 +1692,9 @@ class Backend(QObject):
         a question (level 'launch': the handler's launch message; 'setup': a
         non-Steam game's setup step, A = *accept*): A runs done(), B — or
         another popup replacing it — runs cancel(). Level 'busy' (an action
-        running) has no buttons; the action's end replaces it."""
+        running) has no A; the action's end replaces it. A busy popup with
+        *cancel* offers B = Cancel, which runs cancel() and leaves the popup
+        up until the action has stopped."""
         if self._message is not None:
             self._close_message(accept=False)
         self._message = (level, text, done, cancel, accept)
@@ -1691,9 +1703,11 @@ class Backend(QObject):
     def _close_message(self, accept):
         if self._message is None:
             return
-        _, _, done, cancel, _ = self._message
+        level, _, done, cancel, _ = self._message
         self._message = None
         self.messageChanged.emit()
+        if level == 'busy':
+            cancel = None       # replaced, not cancelled: the action goes on
         (done if accept or cancel is None else cancel)()
 
     @Property(str, notify=messageChanged)
@@ -1703,6 +1717,11 @@ class Backend(QObject):
     @Property(str, notify=messageChanged)
     def messageLevel(self):
         return self._message[0] if self._message else ''
+
+    @Property(bool, notify=messageChanged)
+    def messageCancellable(self):
+        """A running action ('busy') that B cancels."""
+        return bool(self._message and self._message[0] == 'busy' and self._message[3])
 
     @Property(str, notify=messageChanged)
     def messageAccept(self):
@@ -1718,6 +1737,12 @@ class Backend(QObject):
     @Slot()
     def cancelMessage(self):
         if self._message is not None and self._message[0] == 'busy':
+            cancel = self._message[3]
+            if cancel is not None:
+                # Once: the popup stays until the action has stopped.
+                self._message = (*self._message[:3], None, self._message[4])
+                self.messageChanged.emit()
+                cancel()
             return
         self._close_message(accept=False)
 

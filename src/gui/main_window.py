@@ -871,23 +871,37 @@ class MainWindow(QMainWindow):
         if not first_run.needed(game, script):
             return True
         from PySide6.QtWidgets import QProgressDialog, QApplication
-        dlg = QProgressDialog(first_run.message(game), None, 0, 0, self)
+        dlg = QProgressDialog(first_run.message(game), "Cancel", 0, 0, self)
         dlg.setWindowTitle("First start through Steam")
         dlg.setMinimumDuration(0)
         dlg.setWindowModality(Qt.WindowModal)
+        dlg.setAutoClose(False)
+        dlg.setAutoReset(False)
         dlg.show()
         result, texts = {}, []
+        cancel = threading.Event()
+
+        def on_cancel():
+            # Keep the box up while the game Steam started is closed again.
+            cancel.set()
+            dlg.setCancelButton(None)
+            dlg.setLabelText("Cancelling…")
+            dlg.show()
+        dlg.canceled.connect(on_cancel)
 
         def work():
-            result['err'] = first_run.run(game, progress=texts.append)
+            result['err'] = first_run.run(game, progress=texts.append,
+                                          cancelled=cancel.is_set)
         t = threading.Thread(target=work, daemon=True, name='first-run')
         t.start()
         while t.is_alive():
-            if texts:
+            if texts and not cancel.is_set():
                 dlg.setLabelText(first_run.message(game) + "\n\n" + texts[-1])
             QApplication.processEvents()
             t.join(0.1)
         dlg.close()
+        if result.get('err') == first_run.CANCELLED:
+            return False
         if result.get('err'):
             QMessageBox.warning(self, "First start through Steam", result['err'])
             return False
