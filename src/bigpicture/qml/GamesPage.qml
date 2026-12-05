@@ -131,6 +131,29 @@ Item {
         font.bold: true
     }
 
+    // A newer Janus is released (update_check.py): stays until it's installed.
+    Text {
+        id: updateHint
+        visible: backend.janusUpdateHint !== ""
+        anchors {
+            left: title.right; leftMargin: Theme.px(32)
+            right: parent.right; rightMargin: Theme.px(56)
+            baseline: title.baseline
+        }
+        text: "⤓ " + backend.janusUpdateHint
+        color: Theme.accent
+        elide: Text.ElideRight
+        font.pixelSize: Theme.px(24)
+        font.underline: hintMouse.containsMouse
+        MouseArea {
+            id: hintMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: backend.openJanusDownload()
+        }
+    }
+
     GridView {
         id: grid
         readonly property int cardW: Theme.px(230)

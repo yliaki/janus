@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
     QGroupBox, QMessageBox, QDialog, QTextEdit, QDialogButtonBox,
-    QProgressDialog,
+    QProgressDialog, QLabel,
 )
 
 from .models.config import (
@@ -22,6 +22,7 @@ import profiles
 import save_info
 import prereqs
 import steam_input
+import update_check
 import controller_input as input_mode
 from steam import SteamGame
 from .widgets.game_selector import GameSelector
@@ -39,6 +40,7 @@ class MainWindow(QMainWindow):
     _actionFinished = Signal(str, str, object)    # level, text, then()
     _setupMessage = Signal(str, str, object)      # level, text, done()
     _hubUpdates = Signal(object)                  # {game key: latest hub version}
+    _janusUpdateFound = Signal(str)               # update_check: a newer Janus, '' = none
 
     def __init__(self):
         super().__init__()
@@ -75,6 +77,16 @@ class MainWindow(QMainWindow):
         root_layout = QVBoxLayout(central)
         root_layout.setContentsMargins(6, 6, 6, 6)
         root_layout.setSpacing(4)
+
+        # A newer Janus is released (update_check.py): stays until it's installed.
+        self._update_banner = QLabel()
+        self._update_banner.setTextFormat(Qt.RichText)
+        self._update_banner.setOpenExternalLinks(True)
+        self._update_banner.setStyleSheet(
+            "QLabel { background: #20406a; color: white; padding: 6px 10px;"
+            " border-radius: 4px; } a { color: #bcd7ff; }")
+        self._update_banner.hide()
+        root_layout.addWidget(self._update_banner)
 
         # Main splitter (left | right)
         splitter = QSplitter(Qt.Horizontal)
@@ -142,6 +154,10 @@ class MainWindow(QMainWindow):
         self._global_settings.hubRequested.connect(
             lambda: self._open_hub(str(self._appid) if self._appid is not None else ''))
         self._check_hub_updates()
+        # A newer Janus: the last known answer now, a fresh one from a thread.
+        self._janusUpdateFound.connect(self._on_janus_update)
+        self._show_update_banner(update_check.cached_available())
+        self._check_janus_update()
         self._actionProgress.connect(self._on_action_progress)
         self._actionFinished.connect(self._on_action_finished)
         self._setupMessage.connect(self._on_script_message)
@@ -176,6 +192,47 @@ class MainWindow(QMainWindow):
         except scripting.HandlerError as e:
             info['error'] = str(e)
         return info
+
+    # --- a newer Janus (update_check.py) -----------------------------------
+
+    def _check_janus_update(self):
+        def work():
+            self._janusUpdateFound.emit(update_check.available() or '')
+        threading.Thread(target=work, name='janus-update-check', daemon=True).start()
+
+    def _show_update_banner(self, v):
+        if not v:
+            self._update_banner.hide()
+            return
+        url = update_check.DOWNLOAD_PAGE
+        self._update_banner.setText(
+            f'<b>Janus {v} is available.</b> '
+            f'<a href="{url}">Download it from janus-split-screen.org</a>')
+        self._update_banner.show()
+
+    def _on_janus_update(self, v):
+        self._show_update_banner(v)
+        if v and update_check.should_notify(v):
+            update_check.dismiss(v)
+            box = QMessageBox(QMessageBox.Information, "Janus update available",
+                              update_check.message(v), parent=self)
+            box.setTextFormat(Qt.PlainText)
+            get = box.addButton("Open download page", QMessageBox.AcceptRole)
+            box.addButton("Later", QMessageBox.RejectRole)
+            box.setDefaultButton(get)
+
+            def done(_):
+                if box.clickedButton() is get:
+                    self._open_janus_download()
+            box.finished.connect(done)
+            box.open()      # not modal for the app: nothing waits on it
+
+    def _open_janus_download(self):
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        if not QDesktopServices.openUrl(QUrl(update_check.DOWNLOAD_PAGE)):
+            QMessageBox.information(self, "Janus update available",
+                                    "Download Janus from " + update_check.DOWNLOAD_PAGE)
 
     # --- handler hub ----------------------------------------------------------
 

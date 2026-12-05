@@ -44,6 +44,7 @@ import profiles  # noqa: E402
 import save_info  # noqa: E402
 import scripting  # noqa: E402
 import steam_input  # noqa: E402
+import update_check  # noqa: E402
 import controller_input as cinput  # noqa: E402
 import pad_mappings  # noqa: E402
 import wayland_session as ws  # noqa: E402
@@ -433,6 +434,8 @@ class Backend(QObject):
     _firstRunDone = Signal(str)                   # first_run.run's error, '' = ok
     _setupMessage = Signal(str, str, object)      # level, text, done()
     _infoReady = Signal(int, object)              # generation, {profile id: line}
+    _janusUpdateFound = Signal(str)               # update_check: a newer Janus, '' = none
+    janusUpdateChanged = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -483,6 +486,12 @@ class Backend(QObject):
         self._actionFinished.connect(self._on_action_finished)
         self._firstRunDone.connect(self._on_first_run_done)
         self._setupMessage.connect(self._on_script_message)
+        # A newer Janus (update_check.py): the last known answer at once, the
+        # fresh one from checkStartup's background check.
+        self._janus_update = update_check.cached_available() or ''
+        self._update_popup_pending = ''
+        self._janusUpdateFound.connect(self._on_janus_update)
+        self.messageChanged.connect(self._show_pending_update)
 
         self._launcher = LauncherService(self)
         self._launcher.instanceStarted.connect(
@@ -1764,6 +1773,56 @@ class Backend(QObject):
             self._show_message('error', problem, steam)
         else:
             steam()
+        self._check_janus_update()
+
+    # --- a newer Janus (update_check.py) ---------------------------------
+
+    def _check_janus_update(self):
+        def work():
+            self._janusUpdateFound.emit(update_check.available() or '')
+        threading.Thread(target=work, name='janus-update-check', daemon=True).start()
+
+    def _on_janus_update(self, v):
+        if v != self._janus_update:
+            self._janus_update = v
+            self.janusUpdateChanged.emit()
+        if v and update_check.should_notify(v):
+            # After the startup popups: never on top of (or replacing) another.
+            self._update_popup_pending = v
+            self._show_pending_update()
+
+    def _show_pending_update(self):
+        v = self._update_popup_pending
+        if not v or self._message is not None:
+            return
+        # Once whatever closed the last popup has run (it may open the next
+        # one of a chain): only then, if nothing else is showing.
+        def show():
+            if self._message is not None or self._update_popup_pending != v:
+                return
+            self._update_popup_pending = ''
+            update_check.dismiss(v)
+            # A opens the download page, B = later (the games screen's hint stays).
+            self._show_message('update', update_check.message(v), self.openJanusDownload,
+                               cancel=lambda: None, accept='Open download page')
+        QTimer.singleShot(0, show)
+
+    @Slot()
+    def openJanusDownload(self):
+        """The website's download page, in the browser."""
+        from PySide6.QtGui import QDesktopServices
+        if not QDesktopServices.openUrl(QUrl(update_check.DOWNLOAD_PAGE)):
+            self._show_message('warning', "Couldn't open a browser. Download Janus from "
+                               + update_check.DOWNLOAD_PAGE, lambda: None)
+
+    @Property(str, notify=janusUpdateChanged)
+    def janusUpdate(self):
+        """The newer Janus released ('' = none): the games screen's hint."""
+        return self._janus_update
+
+    @Property(str, notify=janusUpdateChanged)
+    def janusUpdateHint(self):
+        return update_check.hint(self._janus_update) if self._janus_update else ''
 
     def checkSteamOverlay(self, shortcut_appid: int):
         """Warn when Steam's overlay is (or may be) on for the Janus shortcut.

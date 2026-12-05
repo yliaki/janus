@@ -39,7 +39,7 @@ Window {
                 msgScroll.scrollBy((btn === "down" ? 1 : -1) * Theme.px(120))
                 return
             }
-            if (lvl === "launch" || lvl === "launch-warning" || lvl === "setup" || lvl === "choice" || lvl === "remove") {
+            if (lvl === "launch" || lvl === "launch-warning" || lvl === "setup" || lvl === "choice" || lvl === "remove" || lvl === "update") {
                 if (btn === "a") backend.dismissMessage()
                 else if (btn === "b") backend.cancelMessage()
             } else if (btn === "a" || btn === "b" || btn === "start")
@@ -158,13 +158,15 @@ Window {
     // A non-Steam game: "setup" = a setup step (A runs its fix), "busy" = an
     // action running (its progress; B = Cancel when it can be cancelled, e.g.
     // a game's first start through Steam), "info" = what it did.
+    // "update": a newer Janus is released (once per version; A opens the
+    // download page, B = later).
     Rectangle {
         id: msgPopup
         readonly property string level: backend.messageLevel
-        readonly property bool question: level === "launch" || level === "launch-warning" || level === "setup" || level === "choice" || level === "remove"
+        readonly property bool question: level === "launch" || level === "launch-warning" || level === "setup" || level === "choice" || level === "remove" || level === "update"
         readonly property color tone: level === "error" ? Theme.danger
                                     : level === "launch" || level === "setup" || level === "busy"
-                                      || level === "info" ? Theme.accent : Theme.warning
+                                      || level === "info" || level === "update" ? Theme.accent : Theme.warning
         anchors.fill: parent
         visible: backend.messageText !== ""
         color: "#c0000000"
@@ -191,6 +193,7 @@ Window {
                         : msgPopup.level === "choice" ? "Controller input"
                         : msgPopup.level === "remove" ? "Remove a player"
                         : msgPopup.level === "busy" || msgPopup.level === "info" ? backend.gameName
+                        : msgPopup.level === "update" ? "Janus update available"
                         : "Warning"
                     color: msgPopup.tone
                     elide: Text.ElideRight
@@ -227,11 +230,13 @@ Window {
                         label: msgPopup.level === "launch" ? "Play"
                              : msgPopup.level === "launch-warning" ? "Play anyway"
                              : msgPopup.level === "setup" || msgPopup.level === "choice"
-                               || msgPopup.level === "remove" ? backend.messageAccept : "OK"
+                               || msgPopup.level === "remove" || msgPopup.level === "update"
+                               ? backend.messageAccept : "OK"
                     }
                     ButtonHint {
                         btn: "b"
-                        label: msgPopup.level === "busy" ? "Cancel" : "Back"
+                        label: msgPopup.level === "busy" ? "Cancel"
+                             : msgPopup.level === "update" ? "Later" : "Back"
                         visible: msgPopup.question || backend.messageCancellable
                     }
                     ButtonHint { btn: "updown"; label: "Scroll"; visible: msgScroll.scrolls && !inputMode.mouse }

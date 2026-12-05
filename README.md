@@ -64,6 +64,11 @@ Download the latest release from <https://janus-split-screen.org>.
 To uninstall, run `~/.local/opt/janus/uninstall.sh`. It asks whether to keep
 your settings, profiles, saves and handlers.
 
+**Updates:** both apps tell you when a newer Janus is released (they ask
+GitHub for the latest release at most once a day). Install the new version
+over the old one the same way; your settings, profiles, saves and handlers are
+kept. To turn the check off, set `JANUS_NO_UPDATE_CHECK=1`.
+
 ## Usage
 
 **Big Picture** (`janus-bigpicture`, or from Steam after `janus-steam-shortcut`):
