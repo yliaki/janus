@@ -11,6 +11,11 @@
 // shown as the system arrow; on focus gain gamescope's own requests apply
 // again. gamescope's code is untouched.
 //
+// It also scales up a game cursor smaller than the player's desktop cursor
+// (JANUS_CURSOR_SIZE, physical px): gamescope shows the game's bitmap as is,
+// and a game drawn for 96 dpi (How to Fish's 10x16 arrow) all but vanished on
+// a TV, the more so with the output taken down to scale 1.0 for the session.
+//
 // The library removes itself from LD_PRELOAD in its constructor, so the game,
 // the runtime and gamescope's other children never load it: exporting SDL
 // functions into games breaks those that link SDL directly.
@@ -61,7 +66,11 @@ static void (*real_FreeCursor)(SDL_Cursor *);
 static int (*real_SetRelativeMouseMode)(int);
 static int (*real_WaitEvent)(void *);
 
+static Surface *(*sdl_create_surface)(uint32_t, int, int, int, uint32_t);
+static void (*sdl_free_surface)(Surface *);
+
 static int active;              // this process is gamescope
+static int cursor_size;         // JANUS_CURSOR_SIZE: desktop cursor, physical px
 static int verbose;
 static int focused = -1;        // -1 = not known yet
 static int want_relative;       // what gamescope asked for
@@ -89,6 +98,8 @@ static void resolve(void)
     real_FreeCursor = sdl_sym("SDL_FreeCursor");
     real_SetRelativeMouseMode = sdl_sym("SDL_SetRelativeMouseMode");
     real_WaitEvent = sdl_sym("SDL_WaitEvent");
+    sdl_create_surface = sdl_sym("SDL_CreateRGBSurfaceWithFormat");
+    sdl_free_surface = sdl_sym("SDL_FreeSurface");
 }
 
 static int is_blank(SDL_Cursor *c)
@@ -158,10 +169,95 @@ static void init_once(void)
     LOG("active, focused=%d", focused);
 }
 
+// --- Scale a small game cursor to the desktop's size ------------------------
+
+static int mask_shift(uint32_t m) { int n = 0; while (m && !(m & 1)) { m >>= 1; n++; } return n; }
+
+// The opaque part's larger side (a cursor image may carry transparent margins).
+static int opaque_extent(const Surface *s)
+{
+    int x0 = s->w, y0 = s->h, x1 = -1, y1 = -1;
+    for (int y = 0; y < s->h; y++) {
+        const uint32_t *row = (const uint32_t *)((const char *)s->pixels + (size_t)y * s->pitch);
+        for (int x = 0; x < s->w; x++)
+            if (row[x] & s->format->Amask) {
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (y < y0) y0 = y;
+                if (y > y1) y1 = y;
+            }
+    }
+    if (x1 < 0) return 0;
+    int w = x1 - x0 + 1, h = y1 - y0 + 1;
+    return w > h ? w : h;
+}
+
+// Bilinear. Cursor images are premultiplied ARGB (X cursors), so every channel
+// interpolates alike and the edges blend without fringes.
+static Surface *scale_surface(const Surface *s, int nw, int nh)
+{
+    const PixelFormat *f = s->format;
+    Surface *d = sdl_create_surface(0, nw, nh, 32, f->format);
+    if (!d) return NULL;
+    const uint32_t mask[4] = { f->Rmask, f->Gmask, f->Bmask, f->Amask };
+    int sh[4];
+    for (int k = 0; k < 4; k++) sh[k] = mask_shift(mask[k]);
+    for (int y = 0; y < nh; y++) {
+        float fy = (y + 0.5f) * s->h / nh - 0.5f;
+        if (fy < 0) fy = 0;
+        int y0 = (int)fy, y1 = y0 + 1 < s->h ? y0 + 1 : y0;
+        float ty = fy - y0;
+        uint32_t *out = (uint32_t *)((char *)d->pixels + (size_t)y * d->pitch);
+        for (int x = 0; x < nw; x++) {
+            float fx = (x + 0.5f) * s->w / nw - 0.5f;
+            if (fx < 0) fx = 0;
+            int x0 = (int)fx, x1 = x0 + 1 < s->w ? x0 + 1 : x0;
+            float tx = fx - x0;
+            const int px[4][2] = { {x0, y0}, {x1, y0}, {x0, y1}, {x1, y1} };
+            const float wt[4] = { (1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty };
+            float acc[4] = { 0, 0, 0, 0 };
+            for (int i = 0; i < 4; i++) {
+                uint32_t p = ((const uint32_t *)((const char *)s->pixels + (size_t)px[i][1] * s->pitch))[px[i][0]];
+                for (int k = 0; k < 4; k++) acc[k] += wt[i] * ((p & mask[k]) >> sh[k]);
+            }
+            uint32_t p = 0;
+            for (int k = 0; k < 4; k++) {
+                float v = acc[k] + 0.5f;
+                p |= ((uint32_t)(v > 255 ? 255 : v) << sh[k]) & mask[k];
+            }
+            out[x] = p;
+        }
+    }
+    return d;
+}
+
+// A larger copy of a game cursor smaller than the desktop's, or NULL.
+static Surface *enlarge(const Surface *s, int *hot_x, int *hot_y)
+{
+    if (cursor_size <= 0 || !sdl_create_surface || !sdl_free_surface) return NULL;
+    if (!s || !s->pixels || !s->format || s->format->BytesPerPixel != 4 || !s->format->Amask)
+        return NULL;
+    int extent = opaque_extent(s);
+    if (extent <= 0) return NULL;
+    // A desktop arrow fills about 85% of its nominal size.
+    float k = 0.85f * cursor_size / extent;
+    if (k < 1.25f) return NULL;
+    if (k > 6.0f) k = 6.0f;
+    int nw = (int)(s->w * k + 0.5f), nh = (int)(s->h * k + 0.5f);
+    Surface *d = scale_surface(s, nw, nh);
+    if (!d) return NULL;
+    LOG("cursor %dx%d scaled x%.2f -> %dx%d", s->w, s->h, k, nw, nh);
+    *hot_x = (int)(*hot_x * k + 0.5f);
+    *hot_y = (int)(*hot_y * k + 0.5f);
+    return d;
+}
+
 SDL_Cursor *SDL_CreateColorCursor(Surface *surface, int hot_x, int hot_y)
 {
     resolve();
-    SDL_Cursor *c = real_CreateColorCursor ? real_CreateColorCursor(surface, hot_x, hot_y) : NULL;
+    Surface *big = active ? enlarge(surface, &hot_x, &hot_y) : NULL;
+    SDL_Cursor *c = real_CreateColorCursor ? real_CreateColorCursor(big ? big : surface, hot_x, hot_y) : NULL;
+    if (big) sdl_free_surface(big);   // SDL keeps its own copy
     if (active && c && surface_invisible(surface)) {
         for (int i = 0; i < MAX_BLANK; i++)
             if (!blank[i]) { blank[i] = c; break; }
@@ -305,5 +401,6 @@ __attribute__((constructor)) static void janus_gamescope_init(void)
         active = strncmp(base ? base + 1 : exe, "gamescope", 9) == 0;
     }
     verbose = getenv("JANUS_VERBOSE") && *getenv("JANUS_VERBOSE") == '1';
+    if (getenv("JANUS_CURSOR_SIZE")) cursor_size = atoi(getenv("JANUS_CURSOR_SIZE"));
     strip_self_from_preload();
 }

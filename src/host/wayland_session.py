@@ -29,6 +29,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
 
+# The outputs' scale before the session set them to 1.0 (setup() to teardown()).
+DESKTOP_SCALE_ENV = 'JANUS_DESKTOP_SCALE'
+
 # Inside Janus's nested KWin (SteamOS Game Mode, nested_kwin.py) KWin has its
 # own config dir and D-Bus session; everything here talks to that KWin.
 KWINRULES = (Path(os.environ['JANUS_KWIN_CONFIG']) if os.environ.get('JANUS_KWIN_CONFIG')
@@ -467,6 +470,7 @@ class WaylandSession:
         self._restored = False
         # saved state for restore
         self._saved_scales: Dict[str, float] = {}
+        self._prev_desktop_scale: Optional[str] = None
         self._saved_panels: Optional[str] = None    # comma-joined hiding modes
         self._rules_backup: Optional[bytes] = None  # original file, or None
         self._rules_existed = False
@@ -488,6 +492,12 @@ class WaylandSession:
 
         # 1. Scale -> 1.0 on the chosen outputs (save current first).
         current = {o.name: o.scale for o in get_outputs()}
+        # The scale the player is used to, for the game's cursor: gamescope
+        # passes it on at its bitmap size, so at scale 1.0 a game's arrow
+        # came out a fraction of the desktop's (steam.cursor_size).
+        self._prev_desktop_scale = os.environ.get(DESKTOP_SCALE_ENV)
+        os.environ[DESKTOP_SCALE_ENV] = '%g' % max(
+            [current[n] for n in self.scale_outputs if n in current] or [1.0])
         for name in self.scale_outputs:
             if name in current and abs(current[name] - 1.0) > 1e-3:
                 self._saved_scales[name] = current[name]
@@ -559,6 +569,10 @@ class WaylandSession:
             print(f"[janus] Wayland: panel restore failed: {e}")
 
         # Scale.
+        if self._prev_desktop_scale is None:
+            os.environ.pop(DESKTOP_SCALE_ENV, None)
+        else:
+            os.environ[DESKTOP_SCALE_ENV] = self._prev_desktop_scale
         try:
             for name, scale in self._saved_scales.items():
                 set_scale(name, scale)

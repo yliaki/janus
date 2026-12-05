@@ -1433,6 +1433,36 @@ OFFLOAD_ENV = ('__NV_PRIME_RENDER_OFFLOAD', '__NV_PRIME_RENDER_OFFLOAD_PROVIDER'
                'DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1')
 
 
+def cursor_size(env: Dict[str, str]) -> int:
+    """The desktop's cursor size in physical px, as the player sees it
+    outside a session: Plasma's cursor size (logical px) times the scale
+    the session took the output down from (wayland_session)."""
+    base = 0
+    try:
+        base = int(env.get('XCURSOR_SIZE') or 0)
+    except ValueError:
+        pass
+    if base <= 0:
+        rc = Path(env.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'kcminputrc'
+        try:
+            section = ''
+            for line in rc.read_text(errors='replace').splitlines():
+                line = line.strip()
+                if line.startswith('['):
+                    section = line
+                elif section == '[Mouse]' and line.startswith('cursorSize='):
+                    base = int(line.split('=', 1)[1])
+        except (OSError, ValueError):
+            pass
+    if base <= 0:
+        base = 24
+    try:
+        scale = float(env.get('JANUS_DESKTOP_SCALE') or 1.0)
+    except ValueError:
+        scale = 1.0
+    return max(16, min(256, round(base * max(1.0, scale))))
+
+
 def wrap_in_gamescope(cmd: List[str], env: Dict[str, str],
                       gamescope_args: List[str], nvidia_prime: bool = False,
                       wmclass: Optional[str] = None) -> List[str]:
@@ -1462,6 +1492,12 @@ def wrap_in_gamescope(cmd: List[str], env: Dict[str, str],
                  if '=' in kv]
     if game_env:
         gamescope_cmd.extend(['env', *game_env])
+
+    # The game's cursor at the player's desktop cursor size: the shim scales
+    # up a smaller one, and SDL's arrow and X cursors in the tile follow
+    # XCURSOR_SIZE (src/hook/gamescope_shim.c).
+    size = cursor_size(env)
+    env['JANUS_CURSOR_SIZE'] = env['XCURSOR_SIZE'] = str(size)
 
     # gamescope-side shim: the desktop arrow over a tile that doesn't have
     # the mouse (src/hook/gamescope_shim.c). It removes itself from
