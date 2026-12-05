@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Optional, List, Dict, Tuple
 
 import bepinex
+import game_args
 import steamstub
 import unreal
 import pad_matcher
@@ -2341,6 +2342,10 @@ def launch_steam_game(
                 mirror_str = str(cwd)
                 extra = [a.replace(install_str, mirror_str)
                          if install_str in a else a for a in extra]
+            cmd, dropped = game_args.drop_conflicting(cmd, extra)
+            if dropped:
+                print(f"[janus] Game args: dropped {' '.join(dropped)} (the handler "
+                      f"picks the renderer: {' '.join(extra)})", flush=True)
             cmd = cmd + extra
         # Game.unrealUiScale: the UI scale goes into the instance's Engine.ini
         # (after play, so a -UserDir= it added is honoured).

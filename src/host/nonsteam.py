@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
+import game_args
 import profiles
 import scripting
 from steam import (apply_hook_env, apply_janus_input_env, apply_perf_env, wrap_in_gamescope,
@@ -385,6 +386,10 @@ def launch(key, controller: Optional[int] = None, instance: int = 1,
             f"{name}: Game.buildCommand must return the command (an argv array)")
     cmd = [str(a) for a in cmd] + list(extra_args or [])
     absorb(script.invoke('play', ctx=sctx))
+    cmd, dropped = game_args.drop_conflicting(cmd, sctx['gameArgs'])
+    if dropped:
+        print(f"[janus] Game args: dropped {' '.join(dropped)} (the handler "
+              f"picks the renderer: {' '.join(sctx['gameArgs'])})", flush=True)
     cmd += sctx['gameArgs']
 
     if script.get('launcherStartsGame'):
