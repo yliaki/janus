@@ -21,6 +21,7 @@ Used by both GUIs (startup + launch), the CLI and check_gui_deps.sh::
 
 from __future__ import annotations
 
+import re
 import os
 import shutil
 import subprocess
@@ -233,10 +234,12 @@ def forced_compat_tool(appid: int) -> Optional[str]:
 
 
 def _tool_label(name: str) -> str:
-    """proton_experimental -> Proton Experimental, proton_9 -> Proton 9;
-    other tools (GE-Proton9-20, …) are named as they are."""
-    if name.lower().startswith('proton_'):
-        return 'Proton ' + ' '.join(w.capitalize() for w in name[7:].split('_'))
+    """proton_experimental -> Proton Experimental, proton_9 -> Proton 9,
+    proton-stable -> Proton Stable (Steam's "Proton Stable" choice); other
+    tools (GE-Proton9-20, …) are named as they are."""
+    low = name.lower()
+    if low.startswith(('proton_', 'proton-')):
+        return 'Proton ' + ' '.join(w.capitalize() for w in re.split(r'[_-]', name[7:]))
     return name
 
 
@@ -264,13 +267,17 @@ def build_problem(game, script, exe_name: Optional[str] = None,
     if want == LINUX:
         tool = forced_compat_tool(game.appid)
         why = (f' Steam is set to run it with {_tool_label(tool)}.' if tool else '')
-        fix = (f'In Steam: {where} → untick "Force the use of a specific Steam '
-               f'Play compatibility tool". Steam then downloads the Linux build; '
-               f'launch again once it has finished.')
+        fix = (f'In Steam: {where} → set "Select compatibility tool" back to '
+               f'the default (not a Proton version; older Steam versions: untick '
+               f'"Force the use of a specific Steam Play compatibility tool"). '
+               f'Steam then downloads the Linux build; launch again once it has '
+               f'finished.')
         return f'{head}{why}\n\n{fix}'
-    fix = (f'In Steam: {where} → tick "Force the use of a specific Steam Play '
-           f'compatibility tool" and pick a Proton version. Steam then downloads '
-           f'the Windows build; launch again once it has finished.')
+    fix = (f'In Steam: {where} → "Select compatibility tool" → choose "Proton '
+           f'Stable" (or another Proton version; older Steam versions: tick '
+           f'"Force the use of a specific Steam Play compatibility tool" and pick '
+           f'a Proton version). Steam then downloads the Windows build; launch '
+           f'again once it has finished.')
     return f'{head}\n\n{fix}'
 
 

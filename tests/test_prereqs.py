@@ -201,15 +201,18 @@ with tempfile.TemporaryDirectory() as t:
     prereqs.forced_compat_tool = lambda appid: 'proton_experimental'
     msg = prereqs.build_problem(BuildGame(win), native) or ''
     check('Linux build' in msg and 'Windows build' in msg, 'Linux handler + Windows install: refused')
-    check('Proton Experimental' in msg and 'untick' in msg, 'names the forced tool, says to untick it')
+    check('Proton Experimental' in msg and 'back to' in msg and 'untick' in msg,
+          'names the forced tool, says to set it back (and the old untick wording)')
     check(prereqs.build_problem(BuildGame(lin), native) is None, 'matching build: fine')
     msg = prereqs.build_problem(BuildGame(lin), BuildScript(exeName='Game.exe')) or ''
-    check('tick "Force' in msg and 'Proton' in msg, 'Windows handler + Linux install: says to force Proton')
+    check('"Select compatibility tool"' in msg and '"Proton Stable"' in msg and 'tick "Force' in msg,
+          'Windows handler + Linux install: says to pick Proton Stable (and the old wording)')
     check(prereqs.build_problem(BuildGame(empty), native) is None, 'unknown install: no complaint')
     check(prereqs.build_problem(BuildGame(win), native, exe_name='nuclearthrone.exe') is None,
           'an explicit --exe / GUI executable wins over the handler')
     check(prereqs._tool_label('proton_9') == 'Proton 9', 'proton_9 -> Proton 9')
     check(prereqs._tool_label('GE-Proton9-20') == 'GE-Proton9-20', 'custom tool names unchanged')
+    check(prereqs._tool_label('proton-stable') == 'Proton Stable', 'proton-stable -> Proton Stable')
 
 print(f'\n{"FAILED: " + str(len(fails)) if fails else "all passed"}')
 sys.exit(1 if fails else 0)
