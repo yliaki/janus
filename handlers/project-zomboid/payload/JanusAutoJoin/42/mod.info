@@ -1,0 +1,4 @@
+name=Janus Auto Join
+id=JanusAutoJoin
+description=Joins the local Janus split-screen session from the main menu, so players on controllers don't have to. Installed and configured by Janus; does nothing without its janus_autojoin.txt.
+versionMin=42.0
