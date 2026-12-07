@@ -3,11 +3,13 @@
 //
 // Server: the game's dedicated server (start-server.sh's command, Steam off),
 // started by instance 1's play() (Janus.spawn: no window, stopped at session
-// end). Its world, settings and accounts live in
-// ~/.local/share/janus/servers/108600/ (-cachedir): kept between sessions,
-// whoever sits in player 1's seat. Player characters are stored there per
-// account, and a player's account is their Janus profile name with a fixed
-// password, so the same person gets their character back next session.
+// end). Its world, settings and accounts belong to the profile in player 1's
+// seat (profiles/<id>/108600/janus-server, -cachedir), like a solo save: the
+// same host profile = the same world next session, a new profile = a new
+// world. Player characters are stored in it per account, and a player's
+// account is their Janus profile name with a fixed password, so the same
+// person gets their character back. The profile menus list each profile's
+// world and characters (profileInfo, from a summary written at session end).
 //
 // Clients run with -nosteam (no Steam identities to clash, so no Goldberg and
 // no mirror). Each player's own ~/Zomboid (isolation "full") gets:
@@ -45,9 +47,9 @@ Game.steamInputFilter = false;
 Game.goldberg = false;
 Game.oskEnabled = true;
 Game.launchMessage =
-  "Janus starts a Project Zomboid server for the session; everyone's game " +
-  "joins it by itself. Make a character (your next session continues the " +
-  "same world and character).";
+  "Janus starts a Project Zomboid server with player 1's world; everyone's " +
+  "game joins it by itself. Make a character, or continue yours (pick the " +
+  "profile with the world you want as player 1).";
 
 const PORT = 16261;
 const SERVER = "janus";
@@ -76,10 +78,15 @@ Janus.addOption("coop", {
                "every player to it. Off = everyone plays single player.",
   type: "bool", default: true});
 
-// The session's world, settings and accounts: one per machine, not per
-// profile, so it doesn't depend on who sits in player 1's seat. A player's
-// character is kept there under their account (= Janus profile name).
-const serverDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/servers/${ctx.appid}`;
+// The session's world, settings and accounts belong to the profile in player
+// 1's seat (its storage: profiles/<id>/108600/janus-server), like a solo save:
+// a new world = put a new profile in seat 1; deleting the profile deletes its
+// world. The profile menus say what each profile's world holds (profileInfo).
+const worldDir = (profilesDir, id, appid) => `${profilesDir}/${id}/${appid}/janus-server`;
+const serverDir = ctx => {
+  const host = (ctx.players || []).find(p => p.instance === 1);
+  return worldDir(ctx.profilesDir, host ? host.profile.id : ctx.profile.id, ctx.appid);
+};
 
 // key=value lines of a Project Zomboid .ini: set (or add) keys.
 function setIni(file, values) {
@@ -95,10 +102,33 @@ function setIni(file, values) {
 // A Muldraugh house from the game's spawnpoints.lua (poor_houses[1]).
 const TOGETHER = "10770,10271,0";
 
+// janus-world.json beside the world: its characters (the server's players.db)
+// and when it was last played, for the profile menus (profileInfo can't run
+// sqlite: it's read-only). Written when a session starts and when it ends.
+function summarizeWorld(dir) {
+  const py = `
+import json, os, sqlite3, sys
+d, name = sys.argv[1], sys.argv[2]
+db = os.path.join(d, "Saves", "Multiplayer", name, "players.db")
+if not os.path.exists(db):
+    sys.exit(0)
+c = sqlite3.connect("file:" + db + "?mode=ro", uri=True)
+rows = c.execute("SELECT username, name, isDead FROM networkPlayers").fetchall()
+out = {"characters": [{"user": u, "name": n or u, "dead": bool(dead)} for u, n, dead in rows],
+       "lastPlayed": int(os.path.getmtime(db))}
+json.dump(out, open(os.path.join(d, "janus-world.json"), "w"))
+`;
+  const r = Janus.run(["python3", "-c", py, dir, SERVER]);
+  if (r.code !== 0) Janus.log(`world summary failed: ${r.stderr}`);
+}
+let sessionWorld = null;           // remembered for onStop
+
 // Start the server (instance 1 only) and wait for "SERVER STARTED".
 function startServer(ctx) {
   const dir = serverDir(ctx);
   Janus.mkdir(`${dir}/Server`);
+  summarizeWorld(dir);
+  sessionWorld = dir;
   // Missing keys get the server's defaults on its first start.
   setIni(`${dir}/Server/${SERVER}.ini`,
          {SpawnPoint: ctx.options.spawnTogether ? TOGETHER : "0,0,0"});
@@ -217,4 +247,25 @@ Game.play = function (ctx) {
     else if (Janus.exists(cfg)) Janus.remove(cfg);    // the mod then does nothing
     ctx.gameArgs.push("-nosteam");
   }
+};
+
+Game.onStop = function (ctx) {
+  if (sessionWorld) summarizeWorld(sessionWorld);
+};
+
+// Profile menus: the world this profile hosts as player 1 (its characters),
+// so players can tell which profile to put in seat 1.
+Game.profileInfo = function (ctx) {
+  const f = `${worldDir(ctx.profilesDir, ctx.profile.id, ctx.appid)}/janus-world.json`;
+  if (!Janus.exists(f)) return null;
+  let w;
+  try { w = Janus.readJson(f); } catch (e) { return null; }
+  const chars = w.characters || [];
+  if (!chars.length) return "World with no characters yet";
+  const alive = chars.filter(c => !c.dead);
+  const names = alive.map(c => c.name.split(" ")[0]).join(", ");
+  const played = (ctx.defaultText.split(" · ").find(p => p.startsWith("played")) || "");
+  return [`World: ${alive.length} alive${names ? " (" + names + ")" : ""}` +
+          (chars.length > alive.length ? `, ${chars.length - alive.length} dead` : ""),
+          played].filter(Boolean).join(" · ");
 };
