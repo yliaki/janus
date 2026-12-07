@@ -67,6 +67,7 @@ Janus.addOption("coop", {
   type: "bool", default: true});
 
 const modsDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/mods/${ctx.appid}`;
+const DATA_REL = "drive_c/users/steamuser/AppData/LocalLow/Nolla_Games_Noita";
 // --- Mod version: "pinned" (tested here, sha256-checked) or "latest" --------
 Janus.addOption("modVersion", {
   label: "Mod version",
@@ -232,4 +233,17 @@ Game.play = function (ctx) {
   if (!ctx.winePrefix) Janus.error("Noita: no Wine prefix (expected a Proton launch).");
   writeNoitaConfig(ctx);
   if (ctx.options.coop) startProxy(ctx);
+};
+
+// Profile menus: whether this profile has a run saved (as player 1 it is the
+// shared world) and how much it has unlocked.
+Game.profileInfo = function (ctx) {
+  if (ctx.saves !== "own") return null;
+  const d = `${ctx.saveRoot}/compatdata/pfx/${DATA_REL}/save00`;
+  const run = Janus.exists(`${d}/player.xml`);
+  const unlocks = Janus.glob(`${d}/persistent/flags/*`).length;
+  if (!run && !unlocks) return null;
+  const played = (ctx.defaultText.split(" · ").find(p => p.startsWith("played")) || "");
+  return [run ? "Run saved" : "No run saved", unlocks ? `${unlocks} unlock${unlocks === 1 ? "" : "s"}` : "",
+          played].filter(Boolean).join(" · ");
 };
