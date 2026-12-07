@@ -1,132 +1,206 @@
-// Hollow Knight — Unity 2020.2 (Mono), Windows build under Proton. The game
-// has no multiplayer; co-op comes from HKMP (Hollow Knight Multiplayer,
-// github.com/Extremelyd1/HKMP) on the community Modding API
-// (github.com/hk-modding/api): every player runs their own game and save,
-// HKMP shows the others in the same rooms (optional PvP, teams, skins).
-// Janus doesn't ship the mods: the first launch downloads the pinned
-// versions below (sha256-checked) into ~/.local/share/janus/mods/367520/,
-// and every instance's mirror gets a real copy of hollow_knight_Data/Managed
-// with the Modding API's assemblies and Mods/HKMP over it. The Steam install
-// is never written.
+// Hollow Knight — Unity 6 (Mono), Windows build under Proton. The game has
+// no multiplayer; co-op comes from HKMultiplayer
+// (github.com/Yesid-Robayo/HKMultiplayerMOD, MIT, beta): a shared world —
+// enemies, bosses, progress, levers, doors, revives, travel — synchronised
+// between up to 4 players, on the CURRENT game version (1.5.12620; the old
+// HKMP handler needed the 1.5.78 beta branch). It brings its own Modding API
+// build for Unity 6.
 //
-// *** Needs the game's "1.5.78.11833" beta branch. *** The Modding API only
-// exists for 1.5.78.11833; the 2025 update (1.5.12xxx, Unity 6) broke every
-// mod. Steam: Hollow Knight -> Properties -> Betas -> 1.5.78.11833. The
-// handler checks the installed version (Assembly-CSharp's Constants) and
-// refuses with these instructions otherwise (option "hkmp" off = plain game).
+// Janus doesn't ship the mod: the first launch downloads the pinned release
+// below (sha256-checked) into ~/.local/share/janus/mods/367520/, and every
+// instance's mirror gets a real copy of hollow_knight_Data/Managed with the
+// package's files/hollow_knight_Data/Managed over it (Modding API +
+// Mods/HKMultiplayer). The Steam install is never written.
 //
-// Joining: HKMP's panel in the pause menu. One player presses "Start
-// Hosting" (port 26950), the others "Connect" to 127.0.0.1:26950, which
-// the handler pre-fills in each player's HkmpMod.GlobalSettings.json along
-// with the player's name. No Steam networking: Goldberg is only on for the
-// per-instance mirror and a Steam identity per player.
+// Joining, through Goldberg's emulated Steam (each instance is a "Steam
+// friend" of the others over loopback LAN discovery):
+//   host: main menu > Multiplayer > Host a world > New world (or one) >
+//         Create and host;
+//   others, at the main menu: Multiplayer > Join a world > "Join <host>".
+// The mod's Steam invite (Pause > Multiplayer > Invite Steam friends) also
+// works: with goldbergInvites every other instance accepts it and joins
+// from its main menu. Fallback by IP: 127.0.0.1, port 26950 + the game code
+// the host shows (typed with the on-screen keyboard).
+//
+// The guest's friends list is read when "Join a world" opens: if the host
+// wasn't in its world yet, go back and open it again.
+//
+// Coop worlds live in the HOST's profile (persistentDataPath/HKMultiplayer/
+// Mundos); a guest's character is saved inside the host's world.
+//
+// Validated 2026-12-07 (headless gamescope, fake pads, 2 x 1920x540): mod
+// loads in both, each pad drives only its tile, P2 joins P1's world through
+// Goldberg, each sees the other knight move live; 8+ min without a freeze
+// once ENABLE_GAMESCOPE_WSI=0 (see play()). NOTES.md "Hollow Knight (367520):
+// HKMultiplayer on 1.5.12620".
 Game.appid = 367520;
+Game.minimumJanusVersion = "1.0.2";
 Game.name = "Hollow Knight";
-Game.maxPlayers = 4;
+Game.maxPlayers = 4;               // the mod's limit
 Game.exeName = "hollow_knight.exe";
-// No Game.resizeGame: the plugin needs BepInEx, whose MonoMod/Cecil break the
-// Modding API's (HKMP: MissingMethodException in MonoMod, "Failed to
-// initialize"), and the game keeps a 16:9 picture in any tile anyway.
+// No Game.resizeGame: the Unity plugin needs BepInEx, whose MonoMod/Cecil
+// clash with the Modding API's, and the game keeps a 16:9 picture anyway.
 Game.isolation = "full";
 Game.borderless = false;
 Game.steamInputFilter = false;
-Game.goldberg = true;              // the mirror (mods) + an identity per player
-Game.goldbergDisableLan = true;    // HKMP connects by IP; nothing to discover
-Game.oskEnabled = true;            // HKMP's connect panel takes text
-Game.mirrorCopyInstead = ["hollow_knight_Data/Managed"];  // the API replaces files here
+Game.goldberg = true;              // mirror (mods) + a Steam identity per player
+Game.goldbergDisableLan = false;   // the instances must see each other as friends
+Game.goldbergInvites = true;       // the mod's "Invite Steam friends" pulls the others in
+Game.oskEnabled = true;            // join by IP needs the game code typed
+Game.mirrorCopyInstead = ["hollow_knight_Data/Managed"];  // the mod replaces files here
 Game.launchMessage =
-  "Multiplayer comes from the HKMP mod. Each player loads their own save.\n\n" +
-  "HKMP's panel is in the pause menu and needs the MOUSE (click a game to " +
-  "give it the mouse): one player clicks \"Start Hosting\"; the others " +
-  "click \"Connect\" (127.0.0.1 and your name are filled in).";
+  "Multiplayer comes from the HKMultiplayer mod.\n\n" +
+  "Host: Multiplayer → Host a world → New world → Create and host.\n" +
+  "Everyone else, at the main menu: Multiplayer → Join a world → " +
+  "\"Join <host's name>\".";
 
-const MODS = {
-  api: {
-    url: "https://github.com/hk-modding/api/releases/download/1.5.78.11833-77/moddingapi.v77.windows.zip",
-    sha256: "bc9f0db3d0916b05cd5a2420bb602fb1b239ce3ff6c289fd84bffb682fb8f1d6",
-    label: "Hollow Knight Modding API v77",
-    dir: "ModdingAPI-77",
-  },
-  hkmp: {
-    url: "https://github.com/Extremelyd1/HKMP/releases/download/v2.4.3/HKMP.zip",
-    sha256: "1a31d197e4a843d012daabfa940298ac58f1502bda51e9611d875a8a62e70948",
-    label: "HKMP 2.4.3",
-    dir: "HKMP-2.4.3",
-  },
+const MOD = {
+  version: "0.52.2",
+  url: "https://github.com/Yesid-Robayo/HKMultiplayerMOD/releases/download/v0.52.2/HKMultiplayer-0.52.2.zip",
+  sha256: "a4201899852c31e867d3f1af22cf0d09fa637e5c9f2b92125a9852ed22730c21",
+  label: "HKMultiplayer 0.52.2",
+  dir: "HKMultiplayer-0.52.2",
 };
-const GAME_VERSION = "1.5.78.11833";
+const GAME_VERSION = "1.5.12620";
+const MANAGED = "hollow_knight_Data/Managed";
 
-Janus.addOption("hkmp", {
-  label: "Multiplayer mod (HKMP)",
-  description: "Load the Modding API and HKMP so the players can join each " +
-               "other's game (needs the game's 1.5.78.11833 beta branch). " +
-               "Off = plain Hollow Knight, each player alone.",
+Janus.addOption("coop", {
+  label: "Multiplayer mod (HKMultiplayer)",
+  description: "Load the HKMultiplayer mod so the players share one world " +
+               "(needs Hollow Knight " + GAME_VERSION + ", the current Steam " +
+               "version). Off = plain Hollow Knight, each player alone.",
   type: "bool", default: true});
 Janus.addOption("importSave", {
   label: "Copy my save into",
   description: "Copy your real saves (all four slots) into a player's " +
                "profile the first time it plays: \"all\" = every profile, " +
                "\"first\" = only the Steam account's player. It is a copy: " +
-               "your real saves are never written. \"none\" = fresh start.",
+               "your real saves are never written. A coop world can start " +
+               "from one of these slots (Host a world → New world). " +
+               "\"none\" = fresh start.",
   type: "choice", choices: ["all", "first", "none"], default: "first"});
 
 const modsDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/mods/${ctx.appid}`;
-const MANAGED = "hollow_knight_Data/Managed";
+
+// --- Mod version: "pinned" (tested here, sha256-checked) or "latest" --------
+Janus.addOption("modVersion", {
+  label: "Mod version",
+  description: "\"pinned\" = the version this handler was tested with (its " +
+               "download is checked). \"latest\" = the newest release, looked " +
+               "up at launch (at most once an hour): not checked and not " +
+               "tested with this handler; every player needs the same version.",
+  type: "choice", choices: ["pinned", "latest"], default: "pinned"});
+
+// The newest release of something, resolved by resolve() and remembered for
+// an hour in the mods dir (offline: the last answer, else null = pinned).
+function cachedLatest(ctx, key, resolve) {
+  const f = `${modsDir(ctx)}/latest-${key}.json`;
+  let c = null;
+  if (Janus.exists(f)) {
+    try { c = Janus.readJson(f); } catch (e) { c = null; }
+  }
+  if (c && Date.now() - c.time < 3600 * 1000) return c.value;
+  try {
+    const value = resolve();
+    Janus.writeJson(f, {time: Date.now(), value});
+    Janus.log(`latest ${key}: ${JSON.stringify(value)}`);
+    return value;
+  } catch (e) {
+    Janus.log(`latest ${key}: lookup failed (${e.message}); using ` +
+              (c ? "the last known one" : "the pinned version"));
+    return c ? c.value : null;
+  }
+}
+
+// Newest GitHub release of repo (a stable one if any, else a pre-release):
+// {tag, assets: {name: url}}.
+function githubNewest(repo) {
+  const all = Janus.fetchJson(`https://api.github.com/repos/${repo}/releases?per_page=10`)
+    .filter(r => !r.draft);
+  const r = all.find(r => !r.prerelease) || all[0];
+  if (!r) throw new Error(`no release in ${repo}`);
+  const assets = {};
+  for (const a of r.assets) assets[a.name] = a.browser_download_url;
+  return {tag: r.tag_name, assets};
+}
+
+// Janus.download options: the checksum only for a known (pinned) file.
+const dlOpts = m => (m.sha256 ? {sha256: m.sha256, label: m.label} : {label: m.label});
+// --------------------------------------------------------------------------
+
+// The mod to use: MOD, or the newest HKMultiplayer release (its Windows
+// package HKMultiplayer-<version>.zip; all its releases are pre-releases).
+function modSpec(ctx) {
+  if (ctx.options.modVersion !== "latest") return MOD;
+  const v = cachedLatest(ctx, "hkmultiplayer", () => {
+    const r = githubNewest("Yesid-Robayo/HKMultiplayerMOD");
+    const name = Object.keys(r.assets).find(n => /^HKMultiplayer-[0-9.]+\.zip$/.test(n));
+    if (!name) throw new Error(`no Windows package in ${r.tag}`);
+    return {version: name.slice(14, -4), url: r.assets[name]};
+  });
+  if (!v || v.version === MOD.version) return MOD;
+  return {version: v.version, url: v.url, sha256: null,
+          label: `HKMultiplayer ${v.version}`, dir: `HKMultiplayer-${v.version}`};
+}
 
 // The installed game's version: the highest "1.x.y[.z]" literal in
-// Assembly-CSharp.dll (UTF-16 in the #US heap). The first one isn't it: the
-// save-upgrade code lists older versions (1.3.0.0 ... 1.4.0.0) before it,
-// and the 2025 updates have three parts (1.5.12620).
+// Assembly-CSharp.dll (UTF-16 in the #US heap; the save-upgrade code also
+// lists older versions).
 function installedVersion(ctx) {
   const dll = `${ctx.installDir}/${MANAGED}/Assembly-CSharp.dll`;
   const r = Janus.run(["sh", "-c", 'strings -el "$1" | grep -E "^1\\.[0-9]+\\.[0-9]+(\\.[0-9]+)?$" | sort -V | tail -1', "sh", dll]);
   return r.stdout.trim() || null;
 }
 
-function fetchMods(ctx) {
-  const dir = modsDir(ctx);
-  for (const m of [MODS.api, MODS.hkmp]) {
-    if (Janus.exists(`${dir}/${m.dir}/.complete`)) continue;
-    if (Janus.exists(`${dir}/${m.dir}`)) Janus.remove(`${dir}/${m.dir}`);
-    const zip = Janus.download(m.url, `${dir}/${m.dir}.zip`, {sha256: m.sha256, label: m.label});
-    Janus.extract(zip, `${dir}/${m.dir}`);
+// Download + unpack once; returns the package's files/<Managed> dir.
+function fetchMod(ctx, mod) {
+  const dir = `${modsDir(ctx)}/${mod.dir}`;
+  if (!Janus.exists(`${dir}/.complete`)) {
+    if (Janus.exists(dir)) Janus.remove(dir);
+    const zip = Janus.download(mod.url, `${dir}.zip`, dlOpts(mod));
+    Janus.extract(zip, dir);
     Janus.remove(zip);
-    Janus.writeFile(`${dir}/${m.dir}/.complete`, m.url + "\n");
-    Janus.log(`downloaded ${m.label}`);
+    Janus.writeFile(`${dir}/.complete`, mod.url + "\n");
+    Janus.log(`downloaded ${mod.label}`);
   }
+  const src = Janus.glob(`${dir}/*/files/${MANAGED}`)[0];
+  if (!src || !Janus.exists(`${src}/Mods/HKMultiplayer/HKMultiplayer.dll`))
+    Janus.error(`${mod.label}: unexpected package layout (no files/${MANAGED}/Mods/HKMultiplayer).`);
+  return src;
 }
 
 Game.onMirrorReady = function (ctx) {
-  if (!ctx.options.hkmp) return;
+  if (!ctx.options.coop) return;
+  const mod = modSpec(ctx);
   const v = installedVersion(ctx);
-  if (v !== GAME_VERSION)
+  if (mod === MOD && v !== GAME_VERSION)
     Janus.error(
-      `HKMP needs Hollow Knight ${GAME_VERSION}, but version ${v || "unknown"} ` +
-      "is installed.\n\nIn Steam: Hollow Knight → Properties → Betas → choose " +
-      `"${GAME_VERSION}", wait for the download, then launch again. Or turn ` +
-      "the \"Multiplayer mod (HKMP)\" option off to play without it.");
-  fetchMods(ctx);
-  const dir = modsDir(ctx);
+      `HKMultiplayer ${MOD.version} needs Hollow Knight ${GAME_VERSION}, but ` +
+      `version ${v || "unknown"} is installed.\n\nIn Steam: Hollow Knight → ` +
+      "Properties → Betas → \"None\" (the current version), wait for the " +
+      "update, then launch again. Or turn the \"Multiplayer mod\" option off " +
+      "to play without it.");
+  const src = fetchMod(ctx, mod);
   const managed = `${ctx.gameDir}/${MANAGED}`;
   // Real copies (mirrorCopyInstead), so overwriting never touches the install.
-  for (const f of Janus.glob(`${dir}/${MODS.api.dir}/*`)) {
+  for (const f of Janus.glob(`${src}/*`)) {
     const name = f.split("/").pop();
-    if (/\.(md|xml)$/i.test(name) || name === ".complete") continue;
+    if (/\.xml$/i.test(name)) continue;          // API docs
+    if (name === "Mods") continue;
     Janus.copy(f, `${managed}/${name}`);
   }
-  Janus.copy(`${dir}/${MODS.hkmp.dir}`, `${managed}/Mods/HKMP`);
-  Janus.remove(`${managed}/Mods/HKMP/.complete`);
+  Janus.copy(`${src}/Mods/HKMultiplayer`, `${managed}/Mods/HKMultiplayer`);
 };
 
-const dataDir = ctx =>
-  `${ctx.winePrefix}/drive_c/users/steamuser/AppData/LocalLow/Team Cherry/Hollow Knight`;
+const DATA_REL = "drive_c/users/steamuser/AppData/LocalLow/Team Cherry/Hollow Knight";
+const dataDir = ctx => `${ctx.winePrefix}/${DATA_REL}`;
 
 function seedSave(ctx) {
   const mode = ctx.options.importSave;
   if (!(mode === "all" || (mode === "first" && ctx.profile.owner))) return;
   const dst = dataDir(ctx);
   if (Janus.glob(`${dst}/user*.dat`).length) return;
-  const src = `${ctx.installDir}/../../compatdata/${ctx.appid}/pfx/drive_c/users/steamuser/AppData/LocalLow/Team Cherry/Hollow Knight`;
+  const src = `${ctx.installDir}/../../compatdata/${ctx.appid}/pfx/${DATA_REL}`;
   const saves = Janus.glob(`${src}/user[1-4].dat`);
   if (src === dst || !saves.length) { Janus.log("no real save found; starting fresh"); return; }
   Janus.mkdir(dst);
@@ -134,18 +208,22 @@ function seedSave(ctx) {
   Janus.log(`saves ${src} -> ${dst}`);
 }
 
-// HKMP's settings (Modding API global settings, persistentDataPath).
-function hkmpSettings(ctx) {
-  const f = `${dataDir(ctx)}/HkmpMod.GlobalSettings.json`;
+// HKMultiplayer's settings (Modding API global settings in persistentDataPath:
+// <Mod type name>.GlobalSettings.json).
+function modSettings(ctx) {
+  const f = `${dataDir(ctx)}/HKMultiplayerMod.GlobalSettings.json`;
   let s = {};
   if (Janus.exists(f)) {
     try { s = Janus.readJson(f); } catch (e) { s = {}; }
   }
-  // HKMP limits names to 20 letters/digits/spaces.
-  s.Username = ctx.profile.name.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 20) || "Player";
-  if (!s.ConnectAddress) s.ConnectAddress = "127.0.0.1";
-  if (!s.ConnectPort) s.ConnectPort = 26950;
-  s.AutoConnectWhenHosting = true;   // the host joins its own server
+  s.PlayerName = ctx.profile.name.slice(0, 20) || "Player";
+  if (!s.LastAddress) s.LastAddress = "127.0.0.1";
+  if (!s.Port) s.Port = 26950;
+  if (s.SteamAccess === undefined) s.SteamAccess = 0;   // Steam friends may join
+  // The mod is pinned here (every local player must run the same version);
+  // its "new version" button would only lead to a manual install.
+  s.CheckForUpdates = false;
+  Janus.mkdir(dataDir(ctx));
   Janus.writeJson(f, s);
 }
 
@@ -181,10 +259,31 @@ function setUnityResolution(ctx) {
 Game.play = function (ctx) {
   if (!ctx.winePrefix) Janus.error("Hollow Knight: no Wine prefix (expected a Proton launch).");
   seedSave(ctx);
-  if (ctx.options.hkmp) hkmpSettings(ctx);
+  if (ctx.options.coop) modSettings(ctx);
   setUnityResolution(ctx);
+  // No gamescope WSI layer. Through it, an instance froze within minutes in
+  // every 2-player session (mod on or off): Unity 6's main thread waits on
+  // the swapchain's frame-latency object (GfxDeviceD3D11::
+  // WaitForLastPresentationAndGetTimestamp, UnityPlayer.pdb) and a present
+  // never completes. Presenting through gamescope's Xwayland instead: none.
+  ctx.env.ENABLE_GAMESCOPE_WSI = "0";
   if (ctx.width && ctx.height)
     ctx.gameArgs.push("-screen-fullscreen", "0",
                       "-screen-width", String(ctx.width),
                       "-screen-height", String(ctx.height));
+};
+
+// Profile menus: the coop worlds this profile hosts + its save slots.
+Game.profileInfo = function (ctx) {
+  if (ctx.saves !== "own") return null;
+  const data = `${ctx.saveRoot}/compatdata/pfx/${DATA_REL}`;
+  const slots = Janus.glob(`${data}/user[1-4].dat`).length;
+  const worlds = Janus.glob(`${data}/HKMultiplayer/Mundos/*/info.json`).map(f => {
+    try { return Janus.readJson(f).Name || null; } catch (e) { return null; }
+  }).filter(Boolean);
+  if (!slots && !worlds.length) return null;
+  const parts = [];
+  if (worlds.length) parts.push(`Worlds: ${worlds.join(", ")}`);
+  if (slots) parts.push(`${slots} save slot${slots > 1 ? "s" : ""}`);
+  return parts.join(" · ").slice(0, 60);
 };
