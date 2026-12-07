@@ -296,3 +296,24 @@ Game.play = function (ctx) {
                       "-screen-width", String(ctx.width),
                       "-screen-height", String(ctx.height));
 };
+
+// Profile menus: the co-op save (QSB's data_mult.owsave; player 1's is the
+// one everybody plays) and the solo one: loop count and ship log discoveries.
+Game.profileInfo = function (ctx) {
+  if (ctx.saves !== "own") return null;
+  const dir = `${ctx.saveRoot}/compatdata/pfx/${SAVES_REL}`;
+  const prof = Janus.glob(`${dir}/*.owprofile`).find(f => Janus.readFile(f).trim().startsWith("{"));
+  if (!prof) return null;
+  const base = prof.replace(/\.owprofile$/, "");
+  const summary = file => {
+    if (!Janus.exists(file)) return null;
+    try {
+      const d = Janus.readJson(file);
+      const facts = Object.values(d.shipLogFactSaves || {}).filter(f => f.revealOrder >= 0).length;
+      return `loop ${d.loopCount || 0}, ${facts} discover${facts === 1 ? "y" : "ies"}`;
+    } catch (e) { return null; }
+  };
+  const coop = summary(`${base}/data_mult.owsave`), solo = summary(`${base}/data.owsave`);
+  if (!coop && !solo) return null;
+  return [coop ? `Co-op: ${coop}` : "", solo ? `solo: ${solo}` : ""].filter(Boolean).join(" · ");
+};
