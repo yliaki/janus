@@ -273,17 +273,27 @@ Game.play = function (ctx) {
                       "-screen-height", String(ctx.height));
 };
 
-// Profile menus: the coop worlds this profile hosts + its save slots.
+// Profile menus: the coop worlds this profile hosts (as player 1), newest
+// first, with playtime and area, so players can tell which profile to put in
+// seat 1; then its own save slots.
+const hours = sec => sec >= 3600 ? `${Math.floor(sec / 3600)} h ${Math.floor(sec % 3600 / 60)} min`
+                                 : `${Math.max(1, Math.round(sec / 60))} min`;
+const area = a => (a || "").toLowerCase().split("_").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 Game.profileInfo = function (ctx) {
   if (ctx.saves !== "own") return null;
   const data = `${ctx.saveRoot}/compatdata/pfx/${DATA_REL}`;
   const slots = Janus.glob(`${data}/user[1-4].dat`).length;
   const worlds = Janus.glob(`${data}/HKMultiplayer/Mundos/*/info.json`).map(f => {
-    try { return Janus.readJson(f).Name || null; } catch (e) { return null; }
-  }).filter(Boolean);
+    try { return Janus.readJson(f); } catch (e) { return null; }
+  }).filter(w => w && w.Name && !w.Lost);
+  worlds.sort((x, y) => String(y.LastSaved).localeCompare(String(x.LastSaved)));
   if (!slots && !worlds.length) return null;
   const parts = [];
-  if (worlds.length) parts.push(`Worlds: ${worlds.join(", ")}`);
-  if (slots) parts.push(`${slots} save slot${slots > 1 ? "s" : ""}`);
-  return parts.join(" · ").slice(0, 60);
+  if (worlds.length) {
+    const w = worlds[0];
+    parts.push(`World "${w.Name}" (${hours(w.PlayTime || 0)}${w.Area ? ", " + area(w.Area) : ""})` +
+               (worlds.length > 1 ? ` +${worlds.length - 1}` : ""));
+  }
+  if (slots) parts.push(`${slots} solo slot${slots > 1 ? "s" : ""}`);
+  return parts.join(" · ");
 };
