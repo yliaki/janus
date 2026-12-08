@@ -41,6 +41,7 @@ controller can't type, e.g. a save name).
 
 import os
 import select
+from pathlib import Path
 import struct
 import threading
 import time
@@ -144,7 +145,12 @@ class _Ei(_X):
     def _lib(cls):
         if cls._LIB is None:
             import ctypes
-            L = ctypes.CDLL('libei.so.1')
+            try:
+                L = ctypes.CDLL('libei.so.1')
+            except OSError:
+                # Not installed (Debian: libei1): the copy Janus ships.
+                L = ctypes.CDLL(str(Path(__file__).resolve().parents[2]
+                                    / 'vendor' / 'libei' / 'libei.so.1'))
             P, I, U32, U64, D, B = (ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32,
                                     ctypes.c_uint64, ctypes.c_double, ctypes.c_bool)
             for n, r, a in (

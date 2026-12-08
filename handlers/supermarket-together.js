@@ -52,7 +52,59 @@ Game.keyboardMouse = {
   },
 };
 
+// Unity restores the last window size from the registry over the
+// -screen-width/-height arguments: after a two-player session (960x1080) a
+// one-player game stayed 960 wide in a 1920x1080 tile. Write the tile size
+// there before launch (the prefix isn't running yet).
+const REG_KEY = "[Software\\\\DDTNL\\\\Supermarket Together]";
+function setUnityResolution(ctx) {
+  const reg = `${ctx.winePrefix}/user.reg`;
+  if (!ctx.width || !ctx.height || !Janus.exists(reg)) return;
+  const vals = {
+    "Screenmanager Resolution Width_h182942802": ctx.width,
+    "Screenmanager Resolution Height_h2627697771": ctx.height,
+    "Screenmanager Resolution Window Width_h2524650974": ctx.width,
+    "Screenmanager Resolution Window Height_h1684712807": ctx.height,
+    "Screenmanager Fullscreen mode_h3630240806": 3,          // windowed
+    "Screenmanager Resolution Use Native_h1405027254": 0,
+  };
+  const dword = v => "dword:" + (v >>> 0).toString(16).padStart(8, "0");
+  const lines = Janus.readFile(reg).split("\n");
+  let start = lines.findIndex(l => l.startsWith(REG_KEY));
+  if (start < 0) {
+    lines.push("", `${REG_KEY} 0`);
+    start = lines.length - 1;
+  }
+  let end = start + 1;
+  while (end < lines.length && !lines[end].startsWith("[")) end++;
+  for (const [name, v] of Object.entries(vals)) {
+    const line = `"${name}"=${dword(v)}`;
+    const i = lines.slice(start, end).findIndex(l => l.startsWith(`"${name}"=`));
+    if (i >= 0) lines[start + i] = line;
+    else { lines.splice(end - (lines[end - 1] === "" ? 1 : 0), 0, line); end++; }
+  }
+  Janus.writeFile(reg, lines.join("\n"));
+  // The game's own Options -> Resolution (Easy Save 3 JSON), which it applies
+  // at start over Unity's: x, y = size, z = refresh rate.
+  const opts = `${ctx.winePrefix}/drive_c/users/steamuser/AppData/LocalLow/DDTNL/` +
+               "Supermarket Together/Settings/GameOptions.es3";
+  if (Janus.exists(opts)) {
+    try {
+      const o = Janus.readJson(opts);
+      if (o.Resolution && o.Resolution.value) {
+        o.Resolution.value.x = ctx.width;
+        o.Resolution.value.y = ctx.height;
+        if (o.Fullscreen) o.Fullscreen.value = false;
+        Janus.writeJson(opts, o);
+      }
+    } catch (e) {
+      Janus.log(`GameOptions.es3 not changed: ${e.message}`);
+    }
+  }
+}
+
 Game.play = function (ctx) {
+  if (ctx.winePrefix) setUnityResolution(ctx);
   // With two or more instances, one of them froze within a couple of
   // minutes (every run): Unity's render thread stuck in DXGI Present, DXVK's
   // present thread stuck in Vulkan, i.e. waiting on gamescope's WSI layer.

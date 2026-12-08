@@ -107,6 +107,11 @@ Copyright: 2022 Narknon and the RE-UE4SS contributors
 License: MIT
  See {lib}/vendor/ue4ss/win64/ue4ss/LICENSE
 
+Files: vendor/libei/*
+Copyright: 2020-2023 Red Hat
+License: Expat
+ See {lib}/vendor/libei/copyright
+
 Files: vendor/quickjs/*
 Copyright: quickjs-ng authors
 License: MIT
