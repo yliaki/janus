@@ -943,7 +943,8 @@ class LauncherService(QObject):
             moved[f'janus-p{index + 1}'] = (x, y, w, h)
         if self._wsession is not None:
             self._wsession.update_tiles(
-                [ws.Tile(f'janus-p{i + 1}', configs[i].pos_x, configs[i].pos_y)
+                [ws.Tile(f'janus-p{i + 1}', configs[i].pos_x, configs[i].pos_y,
+                         configs[i].gamescope_width or 0, configs[i].gamescope_height or 0)
                  for i in self._order])
         ws.move_windows(moved)
         print('[launcher] re-flow: ' + ', '.join(
@@ -1065,7 +1066,8 @@ class LauncherService(QObject):
             cfg.gamescope_width, cfg.gamescope_height = 1280, 720
             if self._wsession is not None:
                 self._wsession.update_tiles(
-                    [ws.Tile(f'janus-p{i + 1}', configs[i].pos_x, configs[i].pos_y)
+                    [ws.Tile(f'janus-p{i + 1}', configs[i].pos_x, configs[i].pos_y,
+                         configs[i].gamescope_width or 0, configs[i].gamescope_height or 0)
                      for i in self._order])
 
         if c.get('goldberg_enabled'):
@@ -1167,7 +1169,8 @@ class LauncherService(QObject):
         primary = next((o for o in outs if o.primary), outs[0] if outs else None)
         names = {o.name for o in outs}
         tiles = [
-            ws.Tile(f'janus-p{i + 1}', cfg.pos_x, cfg.pos_y)
+            ws.Tile(f'janus-p{i + 1}', cfg.pos_x, cfg.pos_y,
+                    cfg.gamescope_width or 0, cfg.gamescope_height or 0)
             for i, cfg in enumerate(instances_config)
         ]
         # Flip scale on the output(s) the tiles live on (by monitor_name; else

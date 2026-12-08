@@ -25,6 +25,7 @@ import json
 import os
 import signal
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -364,6 +365,8 @@ class Tile:
     wmclass: str        # unique per instance, e.g. "janus-p1"
     x: int
     y: int
+    w: int = 0          # tile size; 0 = no size rule
+    h: int = 0
 
 
 def move_windows(geometry: Dict[str, tuple]) -> bool:
@@ -392,7 +395,8 @@ for (var i = 0; i < ws.length; i++) {{
 
 
 def _rules_text(tiles: List[Tile], keep_above: bool = False,
-                accept_focus: bool = True, disable_fsp: bool = True) -> str:
+                accept_focus: bool = True, disable_fsp: bool = True,
+                user_rules: str = '') -> str:
     """Render kwinrulesrc for the tiles.
 
     Focus-related knobs:
@@ -407,8 +411,7 @@ def _rules_text(tiles: List[Tile], keep_above: bool = False,
       keys staying on the launching terminal/desktop. This is the usual fix for
       "the game window won't receive keyboard input" on KWin Wayland.
     """
-    names = ','.join(t.wmclass for t in tiles)
-    lines = ['[General]', f'count={len(tiles)}', f'rules={names}', '']
+    lines = []
     for t in tiles:
         block = [
             f'[{t.wmclass}]',
@@ -418,6 +421,14 @@ def _rules_text(tiles: List[Tile], keep_above: bool = False,
             'wmclasscomplete=false',
             f'position={t.x},{t.y}',
             f'positionrule={_FORCE}',
+        ]
+        if t.w > 0 and t.h > 0:
+            # Without it KWin may keep the window at another size: one that
+            # doesn't fit the output's logical size gets shrunk to it (a
+            # 1920x540 tile came out 1280x540 on a screen that stayed at
+            # 150 %), and some KWin versions keep the size a window had.
+            block += [f'size={t.w},{t.h}', f'sizerule={_FORCE}']
+        block += [
             'noborder=true',
             f'noborderrule={_FORCE}',
             'skiptaskbar=true',
@@ -431,7 +442,65 @@ def _rules_text(tiles: List[Tile], keep_above: bool = False,
             block += ['fsplevel=0', f'fsplevelrule={_FORCE}']
         block.append('')
         lines += block
-    return '\n'.join(lines)
+    return merge_rules(user_rules, [t.wmclass for t in tiles], '\n'.join(lines))
+
+
+def _sections(text: str) -> List[tuple]:
+    """kwinrulesrc as [(group name or '' before any group, [raw lines])]."""
+    out = [('', [])]
+    for line in text.splitlines():
+        st = line.strip()
+        if st.startswith('[') and st.endswith(']'):
+            out.append((st[1:-1], []))
+        else:
+            out[-1][1].append(line)
+    return out
+
+
+def _is_janus_group(name: str) -> bool:
+    return name.startswith('janus-p')
+
+
+def merge_rules(user_text: str, names: List[str], janus_groups: str) -> str:
+    """The user's own rules (*user_text*, kwinrulesrc as it was) with Janus's
+    groups added in front: a session must not wipe the rules people keep
+    there (their own size/position fixes, other apps' rules). Janus groups
+    left over from an earlier session are dropped."""
+    user_names: List[str] = []
+    kept: List[str] = []
+    for name, body in _sections(user_text or ''):
+        if name == 'General':
+            for line in body:
+                k, _, v = line.partition('=')
+                if k.strip() == 'rules':
+                    user_names = [n for n in v.strip().split(',')
+                                  if n and not _is_janus_group(n)]
+            continue
+        if name == '' or _is_janus_group(name):
+            continue
+        kept.append(f'[{name}]')
+        kept += body
+    while kept and not kept[-1].strip():
+        kept.pop()
+    all_names = list(names) + [n for n in user_names if n not in names]
+    head = ['[General]', f'count={len(all_names)}', f'rules={",".join(all_names)}', '']
+    text = '\n'.join(head) + '\n' + janus_groups
+    if kept:
+        text = text.rstrip('\n') + '\n\n' + '\n'.join(kept) + '\n'
+    return text
+
+
+def strip_janus_rules(text: str) -> Optional[str]:
+    """*text* without Janus's groups; None when nothing else is left."""
+    merged = merge_rules(text, [], '')
+    return None if merged.startswith('[General]\ncount=0\n') else merged
+
+
+def _read_rules() -> str:
+    try:
+        return KWINRULES.read_text(errors='replace')
+    except OSError:
+        return ''
 
 
 # ---------------------------------------------------------------------------
@@ -472,8 +541,8 @@ class WaylandSession:
         self._saved_scales: Dict[str, float] = {}
         self._prev_desktop_scale: Optional[str] = None
         self._saved_panels: Optional[str] = None    # comma-joined hiding modes
-        self._rules_backup: Optional[bytes] = None  # original file, or None
-        self._rules_existed = False
+        self._rules_written = False     # our groups are in kwinrulesrc
+        self._rules_existed = False     # it existed before the session
         self._prev_sigint = None
         self._prev_sigterm = None
 
@@ -503,6 +572,8 @@ class WaylandSession:
                 self._saved_scales[name] = current[name]
                 set_scale(name, 1.0)
                 print(f"[janus] Wayland: {name} scale {current[name]:g} -> 1.0")
+        if self._saved_scales:
+            self._wait_scale_one()
 
         # 2. Hide panel (save current hiding modes).
         if self.hide_panel:
@@ -517,16 +588,9 @@ class WaylandSession:
                     'for(var i=0;i<ps.length;i++)ps[i].hiding="autohide";')
                 print(f"[janus] Wayland: panel hidden (was: {saved})")
 
-        # 3. Window rules (back up any existing file, then replace).
+        # 3. Window rules, added to the user's own (removed again at teardown).
         if self.tiles:
-            if KWINRULES.exists():
-                self._rules_existed = True
-                self._rules_backup = KWINRULES.read_bytes()
-            KWINRULES.parent.mkdir(parents=True, exist_ok=True)
-            KWINRULES.write_text(_rules_text(
-                self.tiles, keep_above=self.keep_above,
-                accept_focus=self.accept_focus, disable_fsp=self.disable_fsp))
-            _kwin_reconfigure()
+            self._write_rules()
             print(f"[janus] Wayland: wrote {len(self.tiles)} window rule(s)")
 
         # 4. Nested KWin (Game Mode): launcher below the tiles.
@@ -546,13 +610,15 @@ class WaylandSession:
             except Exception as e:
                 print(f"[janus] Wayland: nested restore failed: {e}")
 
-        # Rules first (restore original file or remove ours).
+        # Rules first: take ours out, keep everything else (including rules
+        # the user changed during the session).
         try:
-            if self.tiles:
-                if self._rules_existed and self._rules_backup is not None:
-                    KWINRULES.write_bytes(self._rules_backup)
-                else:
+            if self._rules_written:
+                rest = strip_janus_rules(_read_rules())
+                if rest is None and not self._rules_existed:
                     KWINRULES.unlink(missing_ok=True)
+                else:
+                    KWINRULES.write_text(rest or '[General]\ncount=0\nrules=\n')
                 _kwin_reconfigure()
         except Exception as e:
             print(f"[janus] Wayland: rule restore failed: {e}")
@@ -580,21 +646,48 @@ class WaylandSession:
         except Exception as e:
             print(f"[janus] Wayland: scale restore failed: {e}")
 
+    def _wait_scale_one(self, timeout: float = 4.0) -> None:
+        """Wait until the outputs really are at scale 1.0. A tile window
+        mapped before that is sized in the old logical pixels and clamped to
+        the screen (at 150 %, a 1920x1080 screen is 1280x720 logical: a
+        1920x540 tile came out 1280 wide). Set it again once; then go on."""
+        end = time.monotonic() + timeout
+        retried = False
+        while True:
+            now = {o.name: o.scale for o in get_outputs()}
+            left = [n for n in self._saved_scales if abs(now.get(n, 1.0) - 1.0) > 1e-3]
+            if not left:
+                time.sleep(0.3)          # KWin re-lays out the outputs
+                return
+            if time.monotonic() > end:
+                print(f"[janus] Wayland: WARNING: {', '.join(left)} still at scale "
+                      f"{', '.join('%g' % now[n] for n in left)}; tiles may be clamped "
+                      "to the screen's scaled size")
+                return
+            if not retried and time.monotonic() > end - timeout / 2:
+                retried = True
+                for n in left:
+                    set_scale(n, 1.0)
+            time.sleep(0.1)
+
     def update_tiles(self, tiles: List[Tile]) -> None:
         """Replace the window rules mid-session (a player joined or left;
         dynamic players). Windows already mapped keep their place until
         move_windows() moves them; a new tile's window gets its rule."""
         if not self._applied or self._restored:
             return
-        if not self.tiles and KWINRULES.exists():
-            # No rules were written at setup: back up the file now.
-            self._rules_existed = True
-            self._rules_backup = KWINRULES.read_bytes()
         self.tiles = list(tiles)
+        self._write_rules()
+
+    def _write_rules(self):
+        if not self._rules_written:
+            self._rules_existed = KWINRULES.exists()
+            self._rules_written = True
         KWINRULES.parent.mkdir(parents=True, exist_ok=True)
         KWINRULES.write_text(_rules_text(
             self.tiles, keep_above=self.keep_above,
-            accept_focus=self.accept_focus, disable_fsp=self.disable_fsp))
+            accept_focus=self.accept_focus, disable_fsp=self.disable_fsp,
+            user_rules=_read_rules()))
         _kwin_reconfigure()
 
     # -- internals ---------------------------------------------------------

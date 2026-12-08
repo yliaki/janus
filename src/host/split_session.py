@@ -144,7 +144,7 @@ def launch_split_session(
     # One KWin rule per instance. Positions are absolute (output origin + tile
     # offset); native px since the session pins the output to scale 1.0.
     rule_tiles = [
-        ws.Tile(f'janus-p{i + 1}', target.pos_x + t.x, target.pos_y + t.y)
+        ws.Tile(f'janus-p{i + 1}', target.pos_x + t.x, target.pos_y + t.y, t.w, t.h)
         for i, t in enumerate(tiles)
     ]
 
