@@ -531,8 +531,45 @@ static int last_sw, last_sh;
 
 static ULONGLONG next_res_fix;
 
+static void process_scaler(void *self);
+
+static void *m_es_update, *m_find_objs, *scaler_type;
+static uint32_t scaler_type_h;
+static void *scalers[64];
+static uint32_t scaler_h[64];
+static int nscalers;
+static ULONGLONG next_scan;
+
+// uGUI 2: EventSystem.Update -> every CanvasScaler (see resolve()).
+static void hook_es_update(void *self, void *method) {
+    orig_update(self, method);
+    ULONGLONG now = GetTickCount64();
+    if (now >= next_scan) {
+        next_scan = now + 250;
+        typedef void *(*fn_find)(void *, void *);
+        void *arr = ((fn_find)FN(m_find_objs))(scaler_type, m_find_objs);
+        for (int i = 0; i < nscalers; i++) il2cpp_gchandle_free(scaler_h[i]);
+        nscalers = 0;
+        if (arr) {
+            uintptr_t n = ARR_LEN(arr);
+            for (uintptr_t i = 0; i < n && nscalers < 64; i++) {
+                void *o = ARR_PTR(arr, i);
+                if (!o) continue;
+                scaler_h[nscalers] = il2cpp_gchandle_new(o, 1);   // pinned while kept
+                scalers[nscalers++] = o;
+            }
+        }
+    }
+    for (int i = 0; i < nscalers; i++)
+        if (UNITY_ALIVE(scalers[i])) process_scaler(scalers[i]);
+}
+
 static void hook_update(void *self, void *method) {
     orig_update(self, method);
+    process_scaler(self);
+}
+
+static void process_scaler(void *self) {
     // Main thread: undo a resolution the game set before our SetResolution
     // hooks were in (Gunfire Reborn's aspect clamp at start-up).
     if (want_w > 0 && setres_icall && GetTickCount64() >= next_res_fix) {
@@ -647,6 +684,26 @@ static int resolve(void) {
     fld_canvas = il2cpp_class_get_field_from_name(k_scaler, "m_Canvas");
     NEED(fld_mode); NEED(fld_ref); NEED(fld_canvas);
     m_update = find_method(k_scaler, "Update", 0, NULL);
+    // uGUI 2.0 (Unity 2023.2+, Megabonk) has no CanvasScaler.Update: Handle()
+    // runs from the handler it adds to Canvas.preWillRenderCanvases in
+    // OnEnable. Same signature; the delegate is made in OnEnable from the
+    // MethodInfo's pointer, so scalers enabled after the hook go through it.
+    // uGUI 2.0 (Unity 2023.2+, Megabonk) has no CanvasScaler.Update (Handle()
+    // runs from a Canvas.preWillRenderCanvases delegate, which caches its
+    // function pointer: swapping the MethodInfo doesn't reach it). Then
+    // EventSystem.Update, a Unity message invoked through its MethodInfo and
+    // present wherever uGUI takes input, drives every CanvasScaler instead
+    // (Object.FindObjectsOfType, refreshed every 250 ms).
+    if (!m_update) {
+        void *k_es = find_class("UnityEngine.EventSystems", "EventSystem");
+        m_es_update = k_es ? find_method(k_es, "Update", 0, NULL) : NULL;
+        m_find_objs = find_method(k_obj, "FindObjectsOfType", 1, "System.Type");
+        NEED(m_es_update); NEED(m_find_objs);
+        scaler_type = il2cpp_type_get_object(il2cpp_class_get_type(k_scaler));
+        scaler_type_h = il2cpp_gchandle_new(scaler_type, 1);
+        m_update = m_es_update;
+        LOG("no CanvasScaler.Update (uGUI 2): driving the scalers from EventSystem.Update");
+    }
     m_handle = find_method(k_scaler, "Handle", 0, NULL);
     m_isroot = find_method(k_canvas, "get_isRootCanvas", 0, NULL);
     m_rendermode = find_method(k_canvas, "get_renderMode", 0, NULL);
@@ -711,7 +768,7 @@ static DWORD WINAPI worker(LPVOID arg) {
     il2cpp_thread_attach(il2cpp_domain_get());
     if (!resolve()) { LOG("UI scale not installed"); return 0; }
     orig_update = (fn_update)FN(m_update);
-    *(void **)m_update = (void *)hook_update;
+    *(void **)m_update = m_es_update ? (void *)hook_es_update : (void *)hook_update;
     LOG("installed (factor %.2f, %zu assemblies)", factor, n);
     return 0;
 }

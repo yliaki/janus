@@ -78,6 +78,29 @@ Game.hostNote = "Hosts the run and picks the map";
 
 const modsDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/mods/${ctx.appid}`;
 
+// --- UI scale ----------------------------------------------------------------
+// Megabonk has no UI size setting: in a half or quarter screen its menus and
+// HUD come out half size (~10 px text). Janus's native UI fit for IL2CPP
+// games (src/il2cpp_uiscale, payload/uiscale/janus_uiscale.dll) grows every
+// uGUI canvas up to the factor, as far as each stays on screen; a tiny
+// BepInEx 6 plugin (payload/uiscale/JanusUiLoader.dll, plugin/) loads it, as
+// BepInEx is there anyway for BonkSquad. "auto" = the 1080p size again.
+Janus.addOption("uiScale", {
+  label: "UI scale",
+  description: "Make menus and HUD bigger in small screens (the most each " +
+               "menu grows; it stays on screen). \"auto\" = as big as on a " +
+               "whole 1080p screen. 1.0 = the game's own size. Needs the " +
+               "multiplayer mod's loader (co-op on).",
+  type: "choice", choices: ["auto", "1.0", "1.25", "1.5", "1.75", "2.0", "2.5"],
+  default: "auto"});
+
+function uiFactor(ctx) {
+  if (ctx.options.uiScale !== "auto") return parseFloat(ctx.options.uiScale) || 1;
+  if (!ctx.width || !ctx.height) return 1;
+  const h = Math.min(ctx.height, ctx.width * 9 / 16);    // the 16:9 area
+  return Math.max(1, Math.min(2.5, Math.round(1080 / h * 4) / 4));
+}
+
 // --- Mod version: "pinned" (tested here, sha256-checked) or "latest" --------
 Janus.addOption("modVersion", {
   label: "Mod version",
@@ -170,6 +193,10 @@ Game.onMirrorReady = function (ctx) {
   Janus.mkdir(`${g}/BepInEx/plugins/BonkSquad`);
   Janus.copy(`${dir}/${mods.bonksquad.dir}/BonkSquad.dll`,
              `${g}/BepInEx/plugins/BonkSquad/BonkSquad.dll`);
+  if (uiFactor(ctx) > 1) {
+    Janus.deployPayload(`${dir}/payload`);
+    Janus.copy(`${dir}/payload/uiscale`, `${g}/BepInEx/plugins/JanusUiScale`);
+  }
 };
 
 function bepinexConfig(ctx) {
@@ -201,6 +228,7 @@ Game.play = function (ctx) {
   if (ctx.options.coop) {
     bepinexConfig(ctx);
     bonkSquadConfig(ctx);
+    ctx.env.JANUS_UI_SCALE = String(uiFactor(ctx));
     const dlls = ctx.env.WINEDLLOVERRIDES;
     ctx.env.WINEDLLOVERRIDES = (dlls ? dlls + ";" : "") + "winhttp=n,b";
   }
