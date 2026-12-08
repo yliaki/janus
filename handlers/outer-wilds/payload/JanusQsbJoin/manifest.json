@@ -1,0 +1,9 @@
+{
+  "filename": "JanusQsbJoin.dll",
+  "author": "Janus Split Screen",
+  "name": "Janus QSB join",
+  "uniqueName": "Janus.QsbJoin",
+  "version": "1.0.0",
+  "owmlVersion": "2.16.1",
+  "dependencies": [ "Raicuparta.QuantumSpaceBuddies" ]
+}

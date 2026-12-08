@@ -31,6 +31,15 @@
 // a game profile named after their Janus profile (setupProfile); no gamescope
 // WSI layer (Unity freezes seen in other games).
 //
+// Joining without typing (payload/JanusQsbJoin, an OWML mod of Janus's own):
+// the other players' games fill QSB's connect popup with 127.0.0.1 and
+// connect by themselves as soon as the host's KCP port is bound. UI: Janus's
+// Unity UI fit as an OWML mod (payload/JanusUiScale), "auto" by default.
+// Validated 2026-12-08 (2 x 1920x540, fake pads): P1 "Open to Multiplayer",
+// P2 untouched joined ("Waiting for server to start..."), P1 woke up, both
+// in the loop with each other's markers; menus, popups and HUD prompts at
+// 2x and on screen (before: cut off at the bottom).
+//
 // Validated 2026-12-07 (headless gamescope, fake pads, 2 x 1920x540): OWML
 // 2.16.3 + QSB 1.5.1 + VanillaFix load in both; player 1 "Open to
 // Multiplayer", player 2 "Connect to Multiplayer" with 127.0.0.1 (typed;
@@ -55,9 +64,10 @@ Game.steamStubExes = ["OuterWilds.exe"];
 Game.oskEnabled = true;            // QSB's connect prompt takes text
 Game.launchMessage =
   "Multiplayer comes from the Quantum Space Buddies mod.\n\n" +
-  "Player 1: \"Open to Multiplayer\" on the title screen, then wake up. " +
-  "Everyone else: \"Connect to Multiplayer\", type 127.0.0.1 (L3+R3 opens " +
-  "the on-screen keyboard) and Connect.";
+  "Player 1 (the host): \"Open to Multiplayer\" on the title screen.\n" +
+  "Everyone else: wait at the title screen, your game joins player 1's by " +
+  "itself once it is open (or choose \"Connect to Multiplayer\", then Connect: " +
+  "the address is filled in).";
 
 const DL = {
   owml: {url: "https://github.com/ow-mods/owml/releases/download/2.16.3/OWML.zip",
@@ -87,6 +97,12 @@ Janus.addOption("coop", {
                "solar system. Off = plain Outer Wilds, each player alone.",
   type: "bool", default: true});
 Game.hostPlayer = Janus.getOption("coop") ? 1 : 0;
+Janus.addOption("autoJoin", {
+  label: "Join the host automatically",
+  description: "The other players' games connect to player 1's by themselves " +
+               "once player 1 has chosen \"Open to Multiplayer\". Off = each " +
+               "chooses \"Connect to Multiplayer\" (the address is filled in).",
+  type: "bool", default: true});
 Game.hostNote = "Opens the loop to multiplayer; it is saved in this profile";
 
 const modsDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/mods/${ctx.appid}`;
@@ -236,8 +252,37 @@ function patchedGame(ctx, dl) {
   return out;
 }
 
+// --- UI scale ----------------------------------------------------------------
+// Outer Wilds' canvases are laid out for 1080 lines: in a 1920x540 tile the
+// menus ran off the bottom, and all text was half size. Janus's Unity UI fit
+// (payload/JanusUiScale, src/unity_uiscale built as an OWML mod; BepInEx
+// would clash with OWML) grows each canvas up to the factor, as far as it
+// stays on screen, and shrinks one that a wide tile cuts off. "auto" = the
+// factor that gives back the text size of a 1080p screen: 1 full screen,
+// 2 in a half-height or quarter tile.
+Janus.addOption("uiScale", {
+  label: "UI scale",
+  description: "Make menus and HUD bigger in small screens (the most each " +
+               "menu grows; it stays on screen). \"auto\" = as big as on a " +
+               "whole 1080p screen. 1.0 = the game's own (cut off in a wide " +
+               "split screen).",
+  type: "choice", choices: ["auto", "1.0", "1.25", "1.5", "1.75", "2.0", "2.5"],
+  default: "auto"});
+
+function uiFactor(ctx) {
+  if (ctx.options.uiScale !== "auto") return parseFloat(ctx.options.uiScale) || 1;
+  if (!ctx.width || !ctx.height) return 1;
+  const h = Math.min(ctx.height, ctx.width * 9 / 16);    // the 16:9 area
+  return Math.max(1, Math.min(2.5, Math.round(1080 / h * 4) / 4));
+}
+
+// The UI fit also mends a canvas cut off at factor 1 (it may go below 1
+// there), so it runs at any factor whenever the tile isn't 16:9.
+const wantsUiMod = ctx => uiFactor(ctx) > 1 ||
+  (ctx.options.uiScale === "auto" && ctx.width && ctx.height && ctx.width * 9 !== ctx.height * 16);
+
 Game.onMirrorReady = function (ctx) {
-  if (!ctx.options.coop) return;
+  if (!ctx.options.coop && !wantsUiMod(ctx)) return;
   const dl = modSpecs(ctx);
   fetchAll(ctx, dl);
   const dir = modsDir(ctx), g = ctx.gameDir;
@@ -248,6 +293,17 @@ Game.onMirrorReady = function (ctx) {
   // container sees the mirror, not ~/.local/share/janus/mods.
   Janus.copy(`${dir}/${dl.owml.dir}`, `${g}/OWML`);
   Janus.remove(`${g}/OWML/.complete`);
+  Janus.deployPayload(`${dir}/payload`);
+  if (wantsUiMod(ctx)) {
+    Janus.copy(`${dir}/payload/JanusUiScale`, `${g}/OWML/Mods/Janus.UiScale`);
+    Janus.writeJson(`${g}/OWML/Mods/Janus.UiScale/config.json`, {enabled: true, settings: {}});
+  }
+  const cfg = {gamePath: g, owmlPath: `${g}/OWML/`, debugMode: false,
+               forceExe: true, incrementalGC: true, socketPort: 0,
+               disableVersionPopup: true};
+  Janus.writeJson(`${g}/${MANAGED}/OWML.Config.json`, cfg);
+  Janus.writeJson(`${g}/OWML/OWML.Config.json`, cfg);
+  if (!ctx.options.coop) return;
   for (const d of [dl.qsb, dl.vanillafix]) {
     Janus.copy(`${dir}/${d.dir}`, `${g}/OWML/Mods/${d.mod}`);
     Janus.remove(`${g}/OWML/Mods/${d.mod}/.complete`);
@@ -255,16 +311,15 @@ Game.onMirrorReady = function (ctx) {
   // QSB's patcher (QSBPatcher.exe): its Steamworks.NET into Managed/.
   Janus.copy(`${dir}/${dl.qsb.dir}/com.rlabrecque.steamworks.net.dll`,
              `${g}/${MANAGED}/com.rlabrecque.steamworks.net.dll`);
-  const cfg = {gamePath: g, owmlPath: `${g}/OWML/`, debugMode: false,
-               forceExe: true, incrementalGC: true, socketPort: 0,
-               disableVersionPopup: true};
-  Janus.writeJson(`${g}/${MANAGED}/OWML.Config.json`, cfg);
-  Janus.writeJson(`${g}/OWML/OWML.Config.json`, cfg);
   // QSB: KCP transport to 127.0.0.1, same port everywhere.
   Janus.writeJson(`${g}/OWML/Mods/${DL.qsb.mod}/config.json`, {
     enabled: true,
     settings: {useKcpTransport: true, kcpPort: KCP_PORT, defaultServerIP: "127.0.0.1"}});
   Janus.writeJson(`${g}/OWML/Mods/${DL.vanillafix.mod}/config.json`, {enabled: true, settings: {}});
+  // Janus's own OWML mod (payload/JanusQsbJoin): the joining players connect
+  // by themselves once the host is open to multiplayer, no address to type.
+  Janus.copy(`${dir}/payload/JanusQsbJoin`, `${g}/OWML/Mods/Janus.QsbJoin`);
+  Janus.writeJson(`${g}/OWML/Mods/Janus.QsbJoin/config.json`, {enabled: true, settings: {}});
 };
 
 const SAVES_REL = "drive_c/users/steamuser/AppData/LocalLow/Mobius Digital/Outer Wilds/SteamSaves";
@@ -289,6 +344,13 @@ function setupProfile(ctx) {
 
 Game.play = function (ctx) {
   if (!ctx.winePrefix) Janus.error("Outer Wilds: no Wine prefix (expected a Proton launch).");
+  ctx.env.JANUS_UI_SCALE = String(uiFactor(ctx));
+  if (ctx.options.coop) {
+    // JanusQsbJoin (see onMirrorReady); JANUS_INSTANCE_RANK says who hosts.
+    ctx.env.JANUS_QSB_ADDRESS = "127.0.0.1";
+    ctx.env.JANUS_QSB_PORT = String(KCP_PORT);
+    ctx.env.JANUS_QSB_AUTOJOIN = ctx.options.autoJoin ? "1" : "0";
+  }
   setupProfile(ctx);
   // Unity under gamescope's WSI layer froze in two other games (Hollow
   // Knight, Megabonk): DXVK presents through Xwayland instead.
