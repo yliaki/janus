@@ -22,23 +22,52 @@
 // the game is kept at the size in that file ("WxH", windowed), polled twice a
 // second; Janus rewrites it when the tiles re-flow. At factor 1 the UI is
 // left alone entirely (the plugin is then only there to resize).
+//
+// Built with -define:OWML it is an OWML mod instead (games modded through
+// OWML, where BepInEx would clash: Outer Wilds): the same code, logging to
+// OWML's console, settings from the environment only. build.sh builds both.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+#if OWML
+using OWML.ModHelper;
+#else
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+#endif
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace Janus.UiScale
 {
+#if OWML
+    // BepInEx's ManualLogSource, as far as this file uses it.
+    class OwmlLog
+    {
+        readonly ModBehaviour mod;
+        public OwmlLog(ModBehaviour m) { mod = m; }
+        void W(string level, object o)
+        {
+            try { mod.ModHelper.Console.WriteLine("[Janus UI] " + level + o); }
+            catch (Exception) { UnityEngine.Debug.Log("[Janus UI] " + level + o); }
+        }
+        public void LogInfo(object o) { W("", o); }
+        public void LogWarning(object o) { W("warning: ", o); }
+        public void LogError(object o) { W("error: ", o); }
+    }
+
+    public class Plugin : ModBehaviour
+    {
+        internal static OwmlLog Log;
+#else
     [BepInPlugin("janus.uiscale", "Janus UI Scale", "0.9.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
+#endif
         internal static float Factor = 1f;
         // Experimental (JANUS_UI_GROUPS=1, Game.unityUiScaleGroups): when a
         // canvas can't take the whole factor, grow its separate element
@@ -56,11 +85,25 @@ namespace Janus.UiScale
         // canvas (Mycopunk's ping markers).
         internal static readonly HashSet<string> Ignore = new HashSet<string>();
 
+#if OWML
+        // OWML sets ModHelper before Start.
+        void Start()
+        {
+            Log = new OwmlLog(this);
+            Init();
+        }
+#else
         void Awake()
         {
             Log = Logger;
             Factor = Config.Bind("General", "Scale", 1f,
                 "UI scale factor (1 = unchanged). $JANUS_UI_SCALE overrides it.").Value;
+            Init();
+        }
+#endif
+
+        void Init()
+        {
             Factor = EnvFloat("JANUS_UI_SCALE", Factor, 0.1f, 10f);
             Groups = Environment.GetEnvironmentVariable("JANUS_UI_GROUPS") == "1";
             foreach (string n in (Environment.GetEnvironmentVariable("JANUS_UI_DISABLE") ?? "").Split(','))

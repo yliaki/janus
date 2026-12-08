@@ -65,33 +65,39 @@ def by_height_option_spec() -> dict:
 
 
 def option_spec(fit: bool = False) -> dict:
-    spec = bepinex.ui_scale_option_spec()
+    # "auto" by default only with the per-screen fit: one fixed factor for
+    # all UI can push a menu off a narrow screen.
+    spec = bepinex.ui_scale_option_spec(bepinex.UI_SCALE_AUTO if fit else '1.0')
     if fit:
         spec['description'] = ('Makes the game\'s menus and HUD bigger (Unreal '
                                'Engine UI scale, via UE4SS). Each screen is '
                                'shrunk back as far as needed to stay on screen, '
-                               'never below the game\'s own size. 1.0 = off: '
+                               'never below the game\'s own size. "auto" = as '
+                               'big as on a whole 1080p screen. 1.0 = off: '
                                'nothing is installed.')
     else:
         spec['description'] = ('Makes the game\'s menus and HUD bigger (Unreal '
                                'Engine UI scale, one factor for all UI: if a menu '
-                               'runs off screen, lower it). 1.0 = off.')
+                               'runs off screen, lower it). "auto" = as big as on '
+                               'a whole 1080p screen. 1.0 = off.')
     return spec
 
 
-def scale(script) -> float:
+def _default(script) -> str:
+    return bepinex.UI_SCALE_AUTO if script.get('unrealUiFit') else '1.0'
+
+
+def scale(script, size=None) -> float:
+    """The UI scale for a tile of *size* (w, h; "auto" needs it)."""
     if script is None or not script.get('unrealUiScale'):
         return 1.0
-    try:
-        return float(script.options.get(bepinex.UI_SCALE_OPTION) or 1.0)
-    except (TypeError, ValueError):
-        return 1.0
+    return bepinex.option_factor(script, size, _default(script))
 
 
-def fit_needed(script) -> bool:
+def fit_needed(script, size=None) -> bool:
     """Game.unrealUiFit with a UI scale above 1.0: UE4SS + JanusUiFit."""
     return bool(script is not None and script.get('unrealUiFit')
-                and scale(script) > 1.0 + 1e-6)
+                and scale(script, size) > 1.0 + 1e-6)
 
 
 def resizes(script) -> bool:
@@ -100,17 +106,17 @@ def resizes(script) -> bool:
     return script is not None and script.get('resizeGame') == 'unreal'
 
 
-def mod_needed(script) -> bool:
+def mod_needed(script, size=None) -> bool:
     """UE4SS + the Janus mod: for the UI fit, for resizing, or both."""
-    return fit_needed(script) or resizes(script)
+    return fit_needed(script, size) or resizes(script)
 
 
 def deploy(script, mirror_root: Path, exe: Path, env: dict,
-           is_proton: bool) -> bool:
+           is_proton: bool, size=None) -> bool:
     """Install UE4SS + JanusUiFit next to *exe* (the *-Shipping.exe inside
     *mirror_root*) and set the env it needs. Returns True if deployed;
     problems are reported to the user and the game launches without it."""
-    if not mod_needed(script):
+    if not mod_needed(script, size):
         return False
 
     def skip(why):
@@ -157,10 +163,10 @@ def deploy(script, mirror_root: Path, exe: Path, env: dict,
     if 'dwmapi' not in overrides:
         env['WINEDLLOVERRIDES'] = (f'{overrides};dwmapi=n,b' if overrides
                                    else 'dwmapi=n,b')
-    fit = fit_needed(script)
+    fit = fit_needed(script, size)
     if fit:
-        env['JANUS_UI_SCALE'] = f'{scale(script):g}'
-    what = (f'UI scale up to {scale(script):g}' if fit else 'no UI fit') + \
+        env['JANUS_UI_SCALE'] = f'{scale(script, size):g}'
+    what = (f'UI scale up to {scale(script, size):g}' if fit else 'no UI fit') + \
         (', resizing' if resizes(script) else '')
     print(f'[janus] UE4SS -> {exe_dir}: {FIT_MOD_NAME} ({what}'
           f'{", game config" if game_cfg.is_dir() else ""})', flush=True)
@@ -231,16 +237,16 @@ def _edit_ini(path: Path, values: Optional[dict]):
 
 
 def apply(script, cmd: List[str], install_dir: Path,
-          prefix: Optional[str], home: str) -> bool:
+          prefix: Optional[str], home: str, size=None) -> bool:
     """Write (or clear) the UI settings in the instance's Engine.ini. Returns
     True if something was written."""
     if script is None or not script.get('unrealUiScale'):
         return False
-    s = scale(script)
+    s = scale(script, size)
     # With the per-screen fit deployed it grows the UI from the game's own
     # size as far as each screen fits; sizing by height on top made narrow
     # tiles start too big (menus overlapping at 1.0, Far Far West 960x1080).
-    by_height = bool(script.options.get(BY_HEIGHT_OPTION, True)) and not fit_needed(script)
+    by_height = bool(script.options.get(BY_HEIGHT_OPTION, True)) and not fit_needed(script, size)
     wanted = s > 1.0 + 1e-6 or by_height
     saved = saved_dir(cmd, install_dir, Path(prefix) if prefix else None, Path(home))
     if saved is None:

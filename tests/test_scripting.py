@@ -362,9 +362,20 @@ def test_unity_ui_scale(tmp):
     src = 'Game.unityUiScale = true;'
     s = make_script(tmp, src)
     spec = dict(s.option_specs).get('uiScale')
-    check(spec and spec['choices'][0] == '1.0' and spec['choices'][-1] == '2.5'
-          and len(spec['choices']) == 16, f'uiScale choices: {spec}')
-    check(s.options['uiScale'] == '1.0' and not bepinex.needed(s), 'off at 1.0')
+    check(spec and spec['choices'][0] == 'auto' and spec['choices'][1] == '1.0'
+          and spec['choices'][-1] == '2.5' and len(spec['choices']) == 17,
+          f'uiScale choices: {spec}')
+    check(s.options['uiScale'] == 'auto', 'auto by default')
+    check(not bepinex.needed(s, (1920, 1080)), 'auto: off in a whole 1080p screen')
+    check(not bepinex.needed(s), 'auto: off when the tile size is unknown')
+    check(bepinex.needed(s, (1920, 540)) and bepinex.plan(s, (1920, 540))[0] == 2.0,
+          'auto: 2x in a 1920x540 tile')
+    check(bepinex.plan(s, (960, 1080))[0] == 2.0 and bepinex.plan(s, (960, 540))[0] == 2.0,
+          'auto: 2x in 960x1080 and 960x540 tiles')
+    check(bepinex.plan(s, (640, 360))[0] == 2.5 and bepinex.plan(s, (1280, 720))[0] == 1.5,
+          'auto: 2.5 at most (640x360), 1.5 at 1280x720')
+    s = make_script(tmp, src, options={'uiScale': '1.0'})
+    check(not bepinex.needed(s, (1920, 540)), 'off at 1.0')
     s = make_script(tmp, src, options={'uiScale': '1.3'})
     check(bepinex.needed(s) and bepinex.plan(s)[0] == 1.3, 'on at 1.3')
     check(not bepinex.needed(make_script(tmp, 'Game.name = "x";')), 'no flag, no BepInEx')

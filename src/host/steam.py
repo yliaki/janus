@@ -2207,8 +2207,10 @@ def launch_steam_game(
     # A per-instance mirror for Goldberg, or for BepInEx (Unity mods must not
     # touch the real install). Plain mirror (real steam_api) without Goldberg.
     # Game.steamStubExes: the unpacked exe replaces the wrapped one there too.
-    use_mirror = (goldberg_enabled or bepinex.needed(script)
-                  or unreal.mod_needed(script)
+    # The tile, for the "auto" UI scale (bepinex.auto_factor).
+    tile = ((script_ctx or {}).get('width'), (script_ctx or {}).get('height'))
+    use_mirror = (goldberg_enabled or bepinex.needed(script, tile)
+                  or unreal.mod_needed(script, tile)
                   or bool(script and script.get('steamStubExes')))
     if use_mirror:
         if goldberg_enabled:
@@ -2308,23 +2310,23 @@ def launch_steam_game(
         mirror_str = str(cwd)
         cmd = [arg.replace(install_str, mirror_str) if install_str in arg else arg for arg in cmd]
         # Unity mods (Game.unityUiScale / bepinexPlugins) go next to the exe.
-        if script is not None and bepinex.needed(script):
+        if script is not None and bepinex.needed(script, tile):
             exe_arg = next((a for a in cmd if a.startswith(mirror_str)
                             and a.lower().endswith('.exe')), None)
             if exe_arg is None:
                 script._user_message('warning', 'Unity mods not installed: '
                                      'no .exe in the launch command.')
             else:
-                bepinex.deploy(script, cwd, Path(exe_arg), env, game.is_proton)
+                bepinex.deploy(script, cwd, Path(exe_arg), env, game.is_proton, tile)
         # Unreal per-screen UI fit (Game.unrealUiFit): UE4SS next to the exe.
-        if script is not None and unreal.mod_needed(script):
+        if script is not None and unreal.mod_needed(script, tile):
             exe_arg = next((a for a in cmd if a.startswith(mirror_str)
                             and a.lower().endswith('.exe')), None)
             if exe_arg is None:
                 script._user_message('warning', 'UI scale not applied: '
                                      'no .exe in the launch command.')
             else:
-                unreal.deploy(script, cwd, Path(exe_arg), env, game.is_proton)
+                unreal.deploy(script, cwd, Path(exe_arg), env, game.is_proton, tile)
 
     # --- handler script: play (the per-instance workhorse). Mutations to
     # ctx.gameArgs are appended to the game's command line; ctx.env merges
@@ -2350,7 +2352,7 @@ def launch_steam_game(
         # Game.unrealUiScale: the UI scale goes into the instance's Engine.ini
         # (after play, so a -UserDir= it added is honoured).
         unreal.apply(script, cmd, game.install_dir, sctx.get('winePrefix'),
-                     sctx.get('home') or str(Path.home()))
+                     sctx.get('home') or str(Path.home()), tile)
 
     if janus_input:
         cmd = wrap_input_namespace(cmd, input_nodes, instance)

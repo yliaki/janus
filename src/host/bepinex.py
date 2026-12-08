@@ -39,32 +39,61 @@ UI_SCALE_PLUGIN = _REPO / 'vendor' / 'unity_uiscale' / 'JanusUiScale.dll'
 
 # The auto-generated handler option (Game.unityUiScale).
 UI_SCALE_OPTION = 'uiScale'
-UI_SCALE_CHOICES = [f'{i / 10:.1f}' for i in range(10, 26)]   # "1.0" .. "2.5"
+UI_SCALE_AUTO = 'auto'
+UI_SCALE_CHOICES = [UI_SCALE_AUTO] + [f'{i / 10:.1f}' for i in range(10, 26)]   # "1.0" .. "2.5"
 
 
-def ui_scale_option_spec() -> dict:
+def auto_factor(size) -> float:
+    """The "auto" UI scale for a tile of *size* (w, h): the factor that gives
+    back the size UI has on a whole 1080p screen — 1 there, 2 in a
+    half-height (1920x540) or quarter (960x540) tile, 2 in a 960x1080 one
+    (its 16:9 area is 960x540) — in steps of 0.25, at most 2.5. Text a game
+    draws 24 px tall at 1080p looks 7-15 arcmin tall from 2-3 m in any split
+    at its own size (hard to read; 20+ is comfortable); this restores the
+    single-player size. 1 when the size is unknown."""
+    try:
+        w, h = (int(v) for v in size)
+    except (TypeError, ValueError):
+        return 1.0
+    if w <= 0 or h <= 0:
+        return 1.0
+    eff = min(h, w * 9 / 16)
+    return max(1.0, min(2.5, round(1080 / eff * 4) / 4))
+
+
+def option_factor(script, size=None, default='1.0') -> float:
+    """The "UI scale" option's factor for a tile of *size* ("auto" resolved)."""
+    raw = str(script.options.get(UI_SCALE_OPTION) or default)
+    if raw == UI_SCALE_AUTO:
+        return auto_factor(size)
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def ui_scale_option_spec(default: str = UI_SCALE_AUTO) -> dict:
     return {
         'label': 'UI scale',
         'type': 'choice',
         'choices': list(UI_SCALE_CHOICES),
-        'default': '1.0',
+        'default': default,
         'description': 'Makes the game\'s menus and HUD bigger (Unity UI, via '
                        'BepInEx). Each menu is shrunk back as far as needed to '
                        'stay on screen, never below the game\'s own size. '
-                       '1.0 = off: nothing is installed.',
+                       '"auto" = as big as on a whole 1080p screen (2x in a '
+                       'half or quarter screen). 1.0 = off: nothing is installed.',
     }
 
 
-def plan(script) -> Tuple[float, List[Path]]:
-    """(ui_scale, extra plugin paths) the handler asks for; ui_scale 1.0 = off."""
+def plan(script, size=None) -> Tuple[float, List[Path]]:
+    """(ui_scale, extra plugin paths) the handler asks for, for a tile of
+    *size* (w, h); ui_scale 1.0 = off."""
     if script is None:
         return 1.0, []
     scale = 1.0
     if script.get('unityUiScale'):
-        try:
-            scale = float(script.options.get(UI_SCALE_OPTION) or 1.0)
-        except (TypeError, ValueError):
-            scale = 1.0
+        scale = option_factor(script, size, UI_SCALE_AUTO)
     plugins = []
     from scripting import payload_dir_for
     for p in script.get('bepinexPlugins') or []:
@@ -86,8 +115,8 @@ def resizes(script) -> bool:
     return script is not None and script.get('resizeGame') == 'unity'
 
 
-def needed(script) -> bool:
-    scale, plugins = plan(script)
+def needed(script, size=None) -> bool:
+    scale, plugins = plan(script, size)
     return (scale > 1.0 + 1e-6 or bool(plugins) or resizes(script)
             or runs_in_background(script))
 
@@ -120,11 +149,12 @@ def _unity_data_dir(exe: Path) -> Optional[Path]:
 
 
 def deploy(script, mirror_root: Path, exe: Path, env: dict,
-           is_proton: bool) -> bool:
+           is_proton: bool, size=None) -> bool:
     """Install BepInEx (+ plugins) next to *exe* (inside *mirror_root*) and
     set the env it needs. Returns True if deployed; problems are reported to
-    the user (Janus.warn) and the game launches without it."""
-    scale, plugins = plan(script)
+    the user (Janus.warn) and the game launches without it. *size*: the
+    tile (w, h), for the "auto" UI scale."""
+    scale, plugins = plan(script, size)
     use_ui = scale > 1.0 + 1e-6
     resize = resizes(script)
     background = runs_in_background(script)
