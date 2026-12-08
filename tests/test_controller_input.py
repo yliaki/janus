@@ -324,21 +324,34 @@ ps[0].update(uniq='aa:bb', seen=True)
 ps[1].update(uniq='cc:dd', seen=True)
 check(padd.pick_player(ps, ident('/dev/input/event30', uniq='cc:dd'))['player'] == 2,
       'reconnect with a serial/MAC: matched by it')
+ps[0].update(attached='/dev/input/event10')
+ps[1].update(attached='/dev/input/event30')
 check(padd.pick_player(ps, ident('/dev/input/event31', uniq='ee:ff')) is None,
-      'an unknown serial takes no seat')
+      'an unknown serial takes no seat while every player has its pad')
 ps = players()
 check(padd.pick_player(ps, ident('/dev/input/event12', 'usb-1/input0', vid=9)) is None,
       'start: another model on a player\'s port takes no seat (not seen yet)')
 ps[0].update(seen=True)
 check(padd.pick_player(ps, ident('/dev/input/event40', 'usb-1/input0', vid=0x45e, pid=0x28e))['player'] == 1,
       'reconnect on the same USB port as another model (pad switched mode): same player')
-check(padd.pick_player(ps, ident('/dev/input/event41', 'usb-7/input0', vid=0x45e, pid=0x28e)) is None,
-      'another model on another port takes no seat')
+check(padd.pick_player(ps, ident('/dev/input/event41', 'usb-7/input0', vid=0x45e, pid=0x28e))['player'] == 1,
+      'another model on another port: the player whose pad is missing takes it')
+ps[1].update(seen=True, lost_at=5.0)
+ps[0].update(lost_at=9.0)
+check(padd.pick_player(ps, ident('/dev/input/event43', 'usb-8/input0', vid=0x45e, pid=0x28e))['player'] == 2,
+      'two players missing their pads: the one missing longest takes a new pad')
+ps = players()
+ps[1].update(seen=True, attached='/dev/input/event11')
+check(padd.pick_player(ps, ident('/dev/input/event44', 'usb-8/input0', vid=9)) is None,
+      'no player missing its pad: a new pad takes no seat')
 ps = players()
 for p_ in ps:
     p_.update(seen=True, phys='5c:e9:1e:00:00:01')
-check(padd.pick_player(ps, ident('/dev/input/event42', '5c:e9:1e:00:00:01', vid=9)) is None,
-      'Bluetooth (adapter phys): another model never matches by phys')
+ps[0].update(lost_at=9.0)
+ps[1].update(lost_at=5.0)
+check(padd.pick_player(ps, ident('/dev/input/event42', '5c:e9:1e:00:00:01', vid=9))['player'] == 2,
+      'Bluetooth (adapter phys): another model never matches by phys (only as the '
+      'longest-missing player\'s new pad)')
 
 # --- Big Picture: is a (re)appearing pad the one a player joined with? ----------
 
@@ -360,6 +373,49 @@ if _BP is not None:
     check(not same(bp(phys='5c:e9:1e:00:00:01', usb=False),
                    bp(vid=0x45e, pid=0x28e, phys='5c:e9:1e:00:00:01', usb=False)),
           'Big Picture: Bluetooth (adapter phys): another model is another pad')
+
+    # _refresh_pads: a player whose pad vanished takes a pad that appears
+    # afterwards as another model on another port (replugged elsewhere).
+    import bigpicture.backend as _bpm
+    from controllers import ControllerInfo
+
+    class _Sig:
+        def emit(self, *a):
+            pass
+
+    class _Stub:
+        _same_pad = staticmethod(_BP._same_pad)
+        padsChanged = optionsChanged = _Sig()
+        _nintendo_models = set()
+
+        def __init__(self):
+            self._pads, self._players, self.removed = [], [], []
+
+        def _players_changed(self):
+            pass
+
+        def _remove_player(self, pl):
+            self.removed.append(pl)
+
+    def _ci(js, vid, pid, phys):
+        return ControllerInfo(index=js, name='pad', device_path=f'/dev/input/js{js}',
+                              vendor_id=vid, product_id=pid, phys=phys)
+    _old_lc, _old_bat = _bpm.list_controllers, _bpm.pad_battery
+    _bpm.pad_battery = lambda js: -1
+    try:
+        st = _Stub()
+        _bpm.list_controllers = lambda: [_ci(0, 0x36e8, 0x3001, 'usb-0000:00:14.0-1/input0')]
+        _BP._refresh_pads(st)
+        st._players.append(dict(st._pads[0], number=1, missing_since=None))
+        _bpm.list_controllers = lambda: []
+        _BP._refresh_pads(st)
+        check(st._players[0]['js'] == -1, 'Big Picture: unplugged pad -> player waits for it')
+        _bpm.list_controllers = lambda: [_ci(3, 0x45e, 0x28e, 'usb-0000:00:14.0-4/input0')]
+        _BP._refresh_pads(st)
+        check(st._players[0]['js'] == 3 and st._players[0]['vid'] == 0x45e,
+              'Big Picture: a pad replugged elsewhere as another model goes back to its player')
+    finally:
+        _bpm.list_controllers, _bpm.pad_battery = _old_lc, _old_bat
 
 # --- input_ns ------------------------------------------------------------------------
 

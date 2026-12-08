@@ -737,6 +737,7 @@ class Backend(QObject):
                  'usb': c.phys.startswith('usb-'),
                  'battery': pad_battery(c.index)} for c in list_controllers()]
         changed = pads != self._pads
+        known = {pad_key(p) for p in self._pads}
         self._pads = pads
         by_js = {p['js']: p for p in pads}
         now = time.monotonic()
@@ -754,8 +755,19 @@ class Backend(QObject):
                 pl.update({k: back[k] for k in ('name', 'vid', 'pid', 'uniq', 'phys', 'usb')})
                 players_changed = True
         taken = {pl['js'] for pl in self._players if pl['js'] >= 0}
-        for pl in [pl for pl in self._players if pl['js'] < 0]:
+        # A pad that has just appeared and is nobody's by identity goes to
+        # the player missing theirs longest: a pad replugged into another
+        # USB port, or back as another model (many switch to an Xbox 360
+        # mode on a replug), would otherwise be a stranger. padd.adopt() does
+        # the same for a running game.
+        missing = sorted((pl for pl in self._players if pl['js'] < 0),
+                         key=lambda pl: (pl['missing_since'], pl['number']))
+        fresh = [p for p in pads if pad_key(p) not in known
+                 and not any(self._same_pad(o, p) for o in missing)]
+        for pl in missing:
             back = next((p for p in pads if p['js'] not in taken and self._same_pad(pl, p)), None)
+            if back is None:
+                back = next((p for p in fresh if p['js'] not in taken), None)
             if back:
                 pl['js'], pl['missing_since'] = back['js'], None
                 # The pad may have come back as another model (changed mode).

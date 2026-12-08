@@ -365,7 +365,7 @@ def pick_player(players: List[dict], ident: dict) -> Optional[dict]:
             for p in orphans:
                 if p.get('seen') and p['phys'] == ident['phys']:
                     return p
-        return None
+        return adopt(orphans, ident)
     for p in free:
         if not p.get('seen') and p['node'] == ident['node']:
             return p
@@ -381,7 +381,20 @@ def pick_player(players: List[dict], ident: dict) -> Optional[dict]:
         for p in free:
             if p.get('seen') and not p['uniq']:
                 return p
-    return None
+    return adopt(orphans, ident)
+
+
+def adopt(orphans: List[dict], ident: dict) -> Optional[dict]:
+    """Last resort for a pad that appears mid-session and is nobody's by
+    identity: the player whose pad went missing first takes it. A pad
+    replugged into another USB port, or one that came back as another model
+    (many pads switch to an Xbox 360 mode on a replug), would otherwise leave
+    its player without input until Janus restarts. Only players that had
+    their pad (seen): at session start every player takes exactly its own."""
+    lost = [p for p in orphans if p.get('seen')]
+    if not lost:
+        return None
+    return min(lost, key=lambda p: (p.get('lost_at') or 0, p['player']))
 
 
 # --- Nintendo pads in simple HID mode (hidraw) ------------------------------
@@ -499,9 +512,10 @@ class Remapper:
         if not gc:
             _log(f'P{p["player"]}: SDL could not open {path}: {sdl.SDL_GetError().decode()}')
             return
-        if (p['vid'], p['pid']) != (ident['vid'], ident['pid']):
-            _log(f'P{p["player"]}: same USB port, now {ident["vid"]:04x}:{ident["pid"]:04x} '
-                 f'(was {p["vid"]:04x}:{p["pid"]:04x}): the pad changed mode')
+        if (p['vid'], p['pid']) != (ident['vid'], ident['pid']) or (
+                p['phys'] and ident['phys'] and p['phys'] != ident['phys']):
+            _log(f'P{p["player"]}: {ident["name"]} ({ident["vid"]:04x}:{ident["pid"]:04x}, '
+                 f'{ident["phys"] or "no port"}) takes the place of its missing pad')
         p.update(gc=gc, iid=iid, attached=path, seen=True, via='sdl',
                  vid=ident['vid'], pid=ident['pid'],
                  uniq=p['uniq'] or ident['uniq'], phys=ident['phys'] or p['phys'], node=path)
@@ -533,7 +547,7 @@ class Remapper:
         if p.get('hid_fd') is not None:
             os.close(p['hid_fd'])
             p['hid_fd'] = None
-        p.update(gc=None, iid=None, attached=None)
+        p.update(gc=None, iid=None, attached=None, lost_at=time.monotonic())
         p['out'].rumble = None
         p['out'].neutral()
         self._refresh_sdl_fds()
