@@ -73,6 +73,8 @@ Janus.addOption("coop", {
   description: "Load BonkSquad and connect everyone to player 1's game. " +
                "Off = plain Megabonk, each player alone.",
   type: "bool", default: true});
+Game.hostPlayer = Janus.getOption("coop") ? 1 : 0;
+Game.hostNote = "Hosts the run and picks the map";
 
 const modsDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/mods/${ctx.appid}`;
 

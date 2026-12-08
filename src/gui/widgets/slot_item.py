@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QRectF, QPointF, QMimeData, QByteArray, QTimer, Signal
 from PySide6.QtGui import (
     QColor, QPen, QBrush, QFont, QPainter, QDrag, QPixmap, QImage,
-    QFontMetrics,
+    QFontMetrics, QPainterPath,
 )
 from PySide6.QtWidgets import (QGraphicsObject, QGraphicsSceneMouseEvent, QInputDialog,
                                QMenu, QMessageBox)
@@ -139,6 +139,12 @@ class SlotItem(QGraphicsObject):
     indexAssignRequested = Signal(object, int)  # self, desired_index
     splitRequested = Signal(object, str)  # self, 'horizontal' or 'vertical'
     profileChanged = Signal(object)      # self
+
+    # Game.hostPlayer / hostNote of the selected game: that player's slot
+    # gets a gold HOST badge (their game hosts, the others join it).
+    host_player = 0
+    host_note = ''
+    HOST_COLOR = QColor(255, 210, 63)
 
     def __init__(self, rect: QRectF, parent=None):
         super().__init__(parent)
@@ -305,6 +311,9 @@ class SlotItem(QGraphicsObject):
                 painter.drawText(prect, Qt.AlignLeft | Qt.AlignTop,
                                  f"\N{BUST IN SILHOUETTE} {pname}")
 
+            if self.host_player and self.instance_index == self.host_player:
+                self._paint_host(painter, rect)
+
             # Flash overlay
             if self._flash:
                 painter.setBrush(QBrush(QColor(255, 255, 255, 100)))
@@ -325,6 +334,45 @@ class SlotItem(QGraphicsObject):
             painter.drawText(self._rect, Qt.AlignCenter, "Drop\ncontroller")
 
     # --- Mouse handling for drag-to-move ---
+
+    def _paint_host(self, painter: QPainter, rect: QRectF):
+        """Gold border and a crowned HOST pill at the top centre."""
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(self.HOST_COLOR, 3))
+        painter.drawRect(rect.adjusted(2, 2, -2, -2))
+        font = QFont()
+        font.setPixelSize(max(9, int(min(rect.width(), rect.height()) / 11)))
+        font.setBold(True)
+        fm = QFontMetrics(font)
+        h = fm.height() + 6
+        crown_w = h * 0.9
+        text_w = fm.horizontalAdvance('HOST')
+        w = crown_w + text_w + h * 0.9
+        pill = QRectF(rect.center().x() - w / 2, rect.y() + 6, w, h)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(self.HOST_COLOR))
+        painter.drawRoundedRect(pill, h / 2, h / 2)
+        # crown
+        cx, cy, cw, ch = pill.x() + h * 0.4, pill.y() + h * 0.22, crown_w * 0.8, h * 0.56
+        path = QPainterPath()
+        pts = [(0.0, 0.25), (0.27, 0.6), (0.5, 0.0), (0.73, 0.6), (1.0, 0.25), (0.88, 1.0), (0.12, 1.0)]
+        path.moveTo(cx + pts[0][0] * cw, cy + pts[0][1] * ch)
+        for x, y in pts[1:]:
+            path.lineTo(cx + x * cw, cy + y * ch)
+        path.closeSubpath()
+        painter.setBrush(QBrush(QColor(30, 30, 30)))
+        painter.drawPath(path)
+        painter.setFont(font)
+        painter.setPen(QPen(QColor(30, 30, 30)))
+        painter.drawText(QRectF(cx + cw + 4, pill.y(), text_w + 4, h), Qt.AlignVCenter | Qt.AlignLeft, 'HOST')
+        if self.host_note:
+            nfont = QFont()
+            nfont.setPixelSize(max(8, int(min(rect.width(), rect.height()) / 16)))
+            painter.setFont(nfont)
+            painter.setPen(QPen(self.HOST_COLOR))
+            note = QFontMetrics(nfont).elidedText(self.host_note, Qt.ElideRight, int(rect.width() - 16))
+            painter.drawText(QRectF(rect.x(), pill.bottom() + 2, rect.width(), QFontMetrics(nfont).height()),
+                             Qt.AlignHCenter | Qt.AlignTop, note)
 
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent):
         if event.button() == Qt.LeftButton and self.has_controller():

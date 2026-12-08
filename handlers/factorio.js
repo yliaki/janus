@@ -77,6 +77,9 @@ Game.launchMessage = {
           "game (or Host new game); the others choose Multiplayer > Browse " +
           "LAN games and join it.",
 }[Janus.getOption("join")];
+// Player 1 hosts in the auto and menu modes (the menu mode: they pick the save).
+Game.hostPlayer = Janus.getOption("join") === "manual" ? 0 : 1;
+Game.hostNote = Janus.getOption("join") === "menu" ? "Picks the save to host" : "Hosts the save";
 Janus.addOption("controllerInput", {
   label: "Controller input method",
   description: "Set Settings > Controls > Input method to \"Game controller\" " +

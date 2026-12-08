@@ -248,6 +248,7 @@ KNOWN_SHEET_FIELDS = {
     'bepinexPlugins',
     'unrealUiScale', 'unrealUiFit', 'sideBySideFirst',
     'reflow', 'lateJoin', 'resizeGame', 'keyboardMouse', 'unityRunInBackground',
+    'hostPlayer', 'hostNote',
 }
 
 HOOK_NAMES = {

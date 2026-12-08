@@ -73,6 +73,12 @@ class LayoutEditor(QWidget):
         for item in self._monitors:
             item.side_by_side_first = on
 
+    def set_host(self, number: int, note: str = ''):
+        """Game.hostPlayer / hostNote: mark that player's slot as the host."""
+        from .slot_item import SlotItem
+        SlotItem.host_player, SlotItem.host_note = int(number or 0), note or ''
+        self._scene.update()
+
     def _fit_scene(self):
         """Fit the scene to show all monitors."""
         if not self._monitors:

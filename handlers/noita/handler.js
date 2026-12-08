@@ -65,6 +65,8 @@ Janus.addOption("coop", {
                "so everyone plays in player 1's world. Off = plain Noita, " +
                "each player alone.",
   type: "bool", default: true});
+Game.hostPlayer = Janus.getOption("coop") ? 1 : 0;
+Game.hostNote = "Hosts the world: the others join it";
 
 const modsDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/mods/${ctx.appid}`;
 const DATA_REL = "drive_c/users/steamuser/AppData/LocalLow/Nolla_Games_Noita";

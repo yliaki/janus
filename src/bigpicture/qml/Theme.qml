@@ -15,6 +15,7 @@ QtObject {
     readonly property color accent: "#5b9bff"
     readonly property color danger: "#ff5f5f"
     readonly property color warning: "#ffb547"
+    readonly property color host: "#ffd23f"      // the host player (Game.hostPlayer)
 
     // Player 1..8 — the same colors appear on tiles, pad pills and status rows.
     readonly property var players: ["#5b9bff", "#ff6b6b", "#3ddc97", "#ffc94a",

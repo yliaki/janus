@@ -374,6 +374,12 @@ class MainWindow(QMainWindow):
         self._refresh_setup()
         self._layout_editor.set_side_by_side_first(
             bool(self._script_info['sheet'].get('sideBySideFirst')))
+        try:
+            host = int(self._script_info['sheet'].get('hostPlayer') or 0)
+        except (TypeError, ValueError):
+            host = 0
+        self._layout_editor.set_host(
+            host, str(self._script_info['sheet'].get('hostNote') or '') if host else '')
         self._global_settings.set_script_sheet(
             self._script_info['sheet'],
             label=self._script_info['label'],

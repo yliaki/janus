@@ -86,6 +86,8 @@ Janus.addOption("coop", {
   description: "Load OWML and Quantum Space Buddies so the players share one " +
                "solar system. Off = plain Outer Wilds, each player alone.",
   type: "bool", default: true});
+Game.hostPlayer = Janus.getOption("coop") ? 1 : 0;
+Game.hostNote = "Opens the loop to multiplayer; it is saved in this profile";
 
 const modsDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/mods/${ctx.appid}`;
 const realHome = ctx => ctx.profilesDir.replace(/\/\.local\/share\/janus\/profiles\/?$/, "");

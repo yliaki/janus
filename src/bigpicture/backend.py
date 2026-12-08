@@ -454,6 +454,7 @@ class Backend(QObject):
         self._players: list[dict] = []
         self._profile_saves = False        # handler: Game.profileSaves
         self._side_by_side_first = False   # handler: Game.sideBySideFirst
+        self._host = (0, "")              # handler: Game.hostPlayer, hostNote
         self._monitors = get_all_monitors()
         self._layout_index = 0
         self._layout_memory: dict = {}     # str(player count) -> layout id
@@ -617,6 +618,7 @@ class Backend(QObject):
         self._isolation = cfg.isolation
         self._profile_saves = bool(sheet.get('profileSaves'))
         self._side_by_side_first = bool(sheet.get('sideBySideFirst'))
+        self._set_host(sheet)
         self._restore_layout()
         self._profile_info = {}
         self.refreshProfileInfo()
@@ -1112,6 +1114,8 @@ class Backend(QObject):
                 'pinned': bool(p) and now - p['set_at'] < PIN_SECONDS,
                 'profile': self._profile_name(prof) if prof else '',
                 'saves': self._saves_tag(prof) if prof else '',
+                'host': bool(p) and p['number'] == self._host[0],
+                'hostNote': self._host[1] if p and p['number'] == self._host[0] else '',
             })
         return out
 
@@ -1338,6 +1342,28 @@ class Backend(QObject):
             cfg.script_options = {**cfg.script_options, **values}
         self._save_config(mutate)
         self.optionsChanged.emit()
+        # Game.hostPlayer may depend on an option (no host with co-op off).
+        if self._handler_path is not None:
+            try:
+                hs = scripting.HandlerScript(self._handler_path, self._appid,
+                                             option_values=values)
+                if self._set_host(hs.sheet):
+                    self.layoutChanged.emit()
+            except scripting.HandlerError:
+                pass
+
+    def _set_host(self, sheet) -> bool:
+        """Game.hostPlayer / hostNote: the player number whose game hosts
+        (the world lives in their profile, the others join them), shown on
+        that player's screen. True when it changed."""
+        try:
+            n = int(sheet.get('hostPlayer') or 0)
+        except (TypeError, ValueError):
+            n = 0
+        host = (n, str(sheet.get('hostNote') or '') if n else '')
+        changed = host != getattr(self, '_host', (0, ''))
+        self._host = host
+        return changed
 
     @Slot(str, int)
     def stepOption(self, key, delta):

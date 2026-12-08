@@ -211,6 +211,34 @@ Item {
                         PadFlash { js: tile.modelData.js }
                     }
 
+                    // The host (Game.hostPlayer): their game hosts, the others join it.
+                    Rectangle {
+                        visible: tile.modelData.host
+                        anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: Theme.px(12) }
+                        width: hostRow.implicitWidth + Theme.px(26)
+                        height: Theme.px(40)
+                        radius: height / 2
+                        color: Theme.host
+                        Row {
+                            id: hostRow
+                            anchors.centerIn: parent
+                            spacing: Theme.px(8)
+                            Crown {
+                                width: Theme.px(28); height: Theme.px(21)
+                                color: Theme.bg
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                text: "HOST"
+                                color: Theme.bg
+                                font.pixelSize: Theme.px(22)
+                                font.bold: true
+                                font.letterSpacing: Theme.px(2)
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+                    }
+
                     // Drag a screen onto another tile to move there (swapping).
                     MouseArea {
                         id: drag
@@ -334,6 +362,15 @@ Item {
                                 NumberAnimation { to: 0.35; duration: 600 }
                                 NumberAnimation { to: 1.0; duration: 600 }
                             }
+                        }
+                        Text {
+                            visible: tile.modelData.hostNote !== ""
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            text: tile.modelData.hostNote
+                            color: Theme.host
+                            font.pixelSize: Theme.px(17)
+                            wrapMode: Text.Wrap
                         }
                         Text {
                             visible: tile.modelData.saves === "real" || tile.modelData.saves === "shared"

@@ -28,6 +28,8 @@
 Game.appid = 225840;
 Game.name = "Sven Co-op";
 Game.maxPlayers = 8;
+Game.hostPlayer = 1;                 // the listen server
+Game.hostNote = "Picks the map";
 Game.launchMessage =
   "Player 1 starts a game in the campaign hub map, the others join it " +
   "automatically. Walk into a portal to pick a campaign.\n\n" +

@@ -46,6 +46,8 @@ Game.borderless = false;
 Game.steamInputFilter = false;
 Game.goldberg = false;
 Game.oskEnabled = true;
+Game.hostPlayer = 1;
+Game.hostNote = "The world is saved in this profile";
 Game.launchMessage =
   "Janus starts a Project Zomboid server with player 1's world; everyone's " +
   "game joins it by itself. Make a character, or continue yours (pick the " +
