@@ -28,10 +28,15 @@
 // Also written there: the window size, gamepad_mode 0 ("Auto-detect" never
 // took the pad) and no pause when unfocused.
 //
+// The picture fills each tile (option "fill", default on): see "Filling the
+// tile" below. Validated 2026-12-08 at 2 x 1920x540 and 2 x 960x1080: whole
+// tile used, text twice the size of the 16:9 picture's, the player in view;
+// P2 pressed New Game before the host and still landed in the host's world.
+//
 // Validated 2026-12-07 (headless gamescope, fake pads, 2 x 1920x540): both
 // proxies connect (peer 0 + 1), "Player count 2" in game, each pad drives
 // only its own player, player 2's movement and wand fire (terrain debris)
-// show in player 1's tile. Noita draws 16:9, pillarboxed in a wide tile. The
+// show in player 1's tile. The
 // first pad press after start can be lost: press again. NOTES.md "Noita".
 Game.appid = 881100;
 Game.minimumJanusVersion = "1.0.2";
@@ -44,9 +49,11 @@ Game.steamInputFilter = false;
 Game.goldberg = true;              // mirror + an identity per player
 Game.goldbergDisableLan = true;    // the proxies connect by IP
 Game.launchMessage =
-  "Multiplayer comes from the Entangled Worlds mod; Janus starts its proxy " +
-  "for each player and connects them.\n\n" +
-  "Everyone: New Game. Player 1 is the host: the others join the host's world.";
+  "Multiplayer comes from the Entangled Worlds mod: Janus sets it up and " +
+  "connects everyone, there is nothing to host or join by hand.\n\n" +
+  "Every player, in any order: New Game, then New Game again (game mode). " +
+  "You all land in player 1's world (the host) and see each other.\n\n" +
+  "The first launch downloads the mod (a few seconds).";
 
 const EW = {
   version: "1.6.8",
@@ -155,7 +162,53 @@ function fetchEw(ctx, ew) {
   return dir;
 }
 
+// --- Filling the tile -------------------------------------------------------
+// Noita renders at internal_size (1280x720) and shows a 427x242 world view,
+// both 16:9: in a 1920x540 tile it drew a 960x540 picture in the middle and
+// its pixel-font text came out ~7 px tall. Rendering at the tile's size makes
+// the picture fill the tile and lets the GUI pick a bigger pixel-perfect
+// scale (text twice as tall); a world view of the tile's shape (magic numbers
+// VIRTUAL_RESOLUTION_X/Y, from a tiny mod, mods/janus_view) keeps the player
+// in view: the default 427x242 view stretched to the tile's width showed
+// only its top half. The view is at least 427x242 in both directions (wide
+// tiles see further sideways, tall ones further down), divided by the zoom.
+Janus.addOption("fill", {
+  label: "Fill the screen",
+  description: "Draw Noita at the size of each player's screen, with a view " +
+               "of the screen's shape and bigger text. Off = Noita's own 16:9 " +
+               "picture in the middle of the screen, with black bars.",
+  type: "bool", default: true});
+Janus.addOption("zoom", {
+  label: "Zoom",
+  description: "How much bigger the world is drawn than Noita's own view " +
+               "(with \"Fill the screen\"): 1.0 = at least the normal view in " +
+               "both directions; more = bigger pixels, less of the world.",
+  type: "choice", choices: ["1.0", "1.25", "1.5", "1.75", "2.0"], default: "1.0"});
+
+const VIEW = {w: 427, h: 242};             // Noita's VIRTUAL_RESOLUTION_X/Y
+function viewSize(ctx) {
+  const zoom = parseFloat(ctx.options.zoom) || 1;
+  const s = Math.min(ctx.width / VIEW.w, ctx.height / VIEW.h) * zoom;
+  return {w: Math.round(ctx.width / s), h: Math.round(ctx.height / s)};
+}
+const filling = ctx => ctx.options.fill && ctx.width > 0 && ctx.height > 0;
+
+function installViewMod(ctx) {
+  const dir = `${ctx.gameDir}/mods/janus_view`;
+  const v = viewSize(ctx);
+  Janus.writeFile(`${dir}/mod.xml`,
+    '<Mod name="Janus view" description="The world view in the shape of this ' +
+    'player\'s split-screen tile (Janus)." request_no_api_restrictions="0" ' +
+    'is_game_mode="0" ui_newgame_name="" ></Mod>\n');
+  Janus.writeFile(`${dir}/init.lua`,
+    'ModMagicNumbersFileAdd("mods/janus_view/files/magic_numbers.xml")\n');
+  Janus.writeFile(`${dir}/files/magic_numbers.xml`,
+    `<MagicNumbers VIRTUAL_RESOLUTION_X="${v.w}" VIRTUAL_RESOLUTION_Y="${v.h}" ></MagicNumbers>\n`);
+  Janus.log(`P${ctx.instance}: world view ${v.w}x${v.h} in ${ctx.width}x${ctx.height}`);
+}
+
 Game.onMirrorReady = function (ctx) {
+  if (filling(ctx)) installViewMod(ctx);
   if (!ctx.options.coop) return;
   // A real copy: the proxy writes the players' sprites into the mod.
   Janus.copy(`${fetchEw(ctx, ewSpec(ctx))}/mod`, `${ctx.gameDir}/mods/quant.ew`);
@@ -183,6 +236,10 @@ function writeNoitaConfig(ctx) {
     application_pause_when_unfocused: 0,   // split screen: one tile has focus
   };
   if (ctx.width && ctx.height) { attrs.window_w = ctx.width; attrs.window_h = ctx.height; }
+  // Render size (see "Filling the tile"); Noita's defaults otherwise.
+  const [iw, ih] = filling(ctx) ? [ctx.width, ctx.height] : [1280, 720];
+  Object.assign(attrs, {internal_size_w: iw, internal_size_h: ih,
+                        backbuffer_width: iw, backbuffer_height: ih});
   if (ctx.options.coop) {
     // Entangled Worlds needs unsafe mods; the proxy's own installer sets these.
     attrs.mods_sandbox_enabled = 0;
@@ -194,13 +251,18 @@ function writeNoitaConfig(ctx) {
 
   const mods = `${data}/save00/mod_config.xml`;
   let m = Janus.exists(mods) ? Janus.readFile(mods) : "<Mods>\n</Mods>\n";
-  const on = ctx.options.coop ? 1 : 0;
-  if (/name="quant\.ew"/.test(m))
-    m = m.replace(/<Mod\s+enabled="\d"\s+name="quant\.ew"/, `<Mod enabled="${on}" name="quant.ew"`);
-  else if (on)
-    m = m.replace("<Mods>", '<Mods>\n  <Mod enabled="1" name="quant.ew" settings_fold_open="0" workshop_item_id="0" >\n  </Mod>');
+  m = setMod(m, "janus_view", filling(ctx));
+  m = setMod(m, "quant.ew", ctx.options.coop);
   Janus.mkdir(`${data}/save00`);
   Janus.writeFile(mods, m);
+}
+
+// Enable/disable a mod in save00/mod_config.xml's text (added if missing).
+function setMod(m, name, on) {
+  const re = new RegExp(`<Mod\\s+enabled="\\d"\\s+name="${name.replace(".", "\\.")}"`);
+  if (re.test(m)) return m.replace(re, `<Mod enabled="${on ? 1 : 0}" name="${name}"`);
+  if (!on) return m;
+  return m.replace("<Mods>", `<Mods>\n  <Mod enabled="1" name="${name}" settings_fold_open="0" workshop_item_id="0" >\n  </Mod>`);
 }
 
 // The proxy's settings: nickname per player (ron; missing fields = defaults).
