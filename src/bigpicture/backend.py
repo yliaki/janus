@@ -58,6 +58,7 @@ from layouts import (  # noqa: E402,F401  (re-exported: tests, QML-side names)
 DISPLAY_FIELDS = ('render_scale', 'upscale_filter', 'upscale_sharpness', 'fps_limit')
 RENDER_SCALES = list(range(25, 101, 5))
 import perf  # noqa: E402
+import shader_cache  # noqa: E402
 UPSCALE_LABELS = {'linear': 'Smooth', 'fsr': 'FSR', 'nis': 'NIS',
                   'nearest': 'Nearest', 'pixel': 'Pixel'}
 assert set(UPSCALE_LABELS) == set(UPSCALE_FILTERS)
@@ -1187,7 +1188,74 @@ class Backend(QObject):
                                'goes back to its standard mapping, or to not '
                                'recognised. Set it up again with "Set up a '
                                'controller…".'})
-        return rows[:1] + maps + rows[1:] + self._about_rows()   # maps after "Set up a controller…"
+        return (rows[:1] + maps + rows[1:]     # maps after "Set up a controller…"
+                + self._shader_cache_rows() + self._about_rows())
+
+    # --- Storage: shader caches (src/host/shader_cache.py) --------------
+    # The size is measured in a thread (tens of GB to walk). A is pressed
+    # twice: the first arms the row ("Press A again"), the second deletes.
+
+    def _sc_start(self, clear=False):
+        self._sc_state = 'clearing' if clear else 'scanning'
+
+        def work():
+            freed = shader_cache.clear(shader_cache.scan()) if clear else None
+            games = shader_cache.scan()
+            self._sc_games = games
+            self._sc_state = 'idle'
+            if freed is not None:
+                self._sc_freed = freed
+            self.optionsChanged.emit()
+        threading.Thread(target=work, daemon=True).start()
+
+    def _shader_cache_rows(self):
+        state = getattr(self, '_sc_state', None)
+        games = getattr(self, '_sc_games', None)
+        if state is None:
+            self._sc_start()
+            state = 'scanning'
+        size = shader_cache.clearable_size(games) if games else 0
+        freed = getattr(self, '_sc_freed', None)
+        if state == 'scanning':
+            display = 'Measuring…'
+        elif state == 'clearing':
+            display = 'Clearing…'
+        elif state == 'armed':
+            display = f'Press A again to delete {save_info.human_size(size)}'
+        elif freed is not None:
+            display = f'Freed {save_info.human_size(freed)}'
+        else:
+            display = f'Frees {save_info.human_size(size)}' if size else 'Nothing to clear'
+        desc = ('Games keep compiled shaders so they don\'t stutter next time. '
+                'Clearing them frees disk space: each game rebuilds its cache on '
+                'its next start (it may stutter at first), and Steam may download '
+                'pre-compiled shaders again. Running games and games Steam is '
+                'updating are left alone. Press A twice to clear.')
+        if games:
+            desc += '\n\nBiggest: ' + ', '.join(
+                f'{g.name} ({save_info.human_size(g.size)})' for g in games[:4]) + '.'
+        return [{'key': '#shadercache', 'label': 'Clear shader caches',
+                 'type': 'action', 'display': display, 'text': '',
+                 'group': 'Storage', 'description': desc}]
+
+    def _step_shader_cache(self):
+        state = getattr(self, '_sc_state', None)
+        games = getattr(self, '_sc_games', None)
+        if state in ('scanning', 'clearing') or not games \
+                or not shader_cache.clearable_size(games):
+            return
+        if state == 'armed':
+            self._sc_start(clear=True)
+        else:
+            self._sc_state = 'armed'
+            self._sc_freed = None
+
+            def disarm():
+                if self._sc_state == 'armed':
+                    self._sc_state = 'idle'
+                    self.optionsChanged.emit()
+            QTimer.singleShot(6000, disarm)
+        self.optionsChanged.emit()
 
     def _about_rows(self):
         """The "About" group: the version ('info': nothing to change) and two
@@ -1376,6 +1444,10 @@ class Backend(QObject):
                 self.setupRequested.emit()
             return
         if key.startswith('#about:'):      # info and mouse-only links
+            return
+        if key == '#shadercache':
+            if delta > 0:
+                self._step_shader_cache()
             return
         if key.startswith('#unmap:'):
             if delta > 0:
