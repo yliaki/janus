@@ -16,7 +16,9 @@
 //   SkipIntroCinematic = 1 (FejdStartup.TryPlayIntroCinematic), written into
 //   Unity's prefs XML in each player's home before the start.
 // - UI size: GuiScaler = min(W/1920, H/1080) * GuiScale (pref, slider up to
-//   115%), so any half-screen tile draws the GUI at half size; not changed.
+//   115%), so any half-screen tile draws the GUI at half size. GuiScale is
+//   set to the slider's maximum, 1.15 (written as a float pref each launch).
+//   A larger stored value is kept by the game but its effect is unverified.
 // - The local dedicated server (app 896660) is not used: it would run on
 //   real Steam and reject the Goldberg players' tickets.
 Game.appid = 892970;
@@ -73,7 +75,9 @@ function setPrefsFile(f, prefs) {
   let xml = Janus.exists(f) ? Janus.readFile(f)
     : '<unity_prefs version_major="1" version_minor="1">\n</unity_prefs>';
   for (const [k, v] of Object.entries(prefs)) {
-    const line = `\t<pref name="${k}" type="int">${v}</pref>`;
+    // Integers as int prefs; fractions (GuiScale) as float prefs.
+    const type = Number.isInteger(v) ? "int" : "float";
+    const line = `\t<pref name="${k}" type="${type}">${v}</pref>`;
     const re = new RegExp(`\\t?<pref name="${k}" type="[^"]*">[^<]*</pref>`);
     xml = re.test(xml) ? xml.replace(re, line) : xml.replace("</unity_prefs>", line + "\n</unity_prefs>");
   }
@@ -86,7 +90,7 @@ Game.buildCommand = function (ctx) {
 
 Game.play = function (ctx) {
   seedSave(ctx);
-  setPrefs(ctx, {SkipIntroCinematic: 1});
+  setPrefs(ctx, {SkipIntroCinematic: 1, GuiScale: 1.15});
   ctx.env.SteamAppId = String(ctx.appid);
   if (ctx.width && ctx.height)
     ctx.gameArgs.push("-screen-fullscreen", "0",
