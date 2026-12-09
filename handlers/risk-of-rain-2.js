@@ -27,6 +27,9 @@ Game.steamInputFilter = false;
 Game.goldberg = true;
 Game.goldbergDisableLan = false;  // invites need the instances to see each other
 Game.goldbergInvites = true;      // Invite in the lobby pulls the others in
+// The Invite ("+" in the lobby panel) is mouse-only: no pad button reaches
+// the panel, +connect_lobby at start didn't join, and a click at a fixed
+// spot missed (the menu's UI size changes). 2026-12-09.
 Game.oskEnabled = true;
 Game.unityUiScale = true;         // "UI scale" option (BepInEx)
 Game.resizeGame = "unity";        // re-flow: the plugin resizes it to its new tile
@@ -35,8 +38,9 @@ Game.gameArgs = "--disableCrossplay";
 // real copies per instance, not symlinks into the install.
 Game.mirrorCopyInstead = ["Risk of Rain 2_Data/Config"];
 Game.launchMessage =
-  "To play together: one player chooses Multiplayer > Host Game and presses " +
-  "Invite in the lobby; the others join automatically.";
+  "To play together: player 1 opens Multiplayer and clicks + under their " +
+  "name in the lobby panel (top right) with the mouse; the others join " +
+  "automatically. Then Create Multiplayer Game > Start Game.";
 
 Janus.addOption("importSave", {
   label: "Copy my save into",

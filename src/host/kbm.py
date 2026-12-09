@@ -268,7 +268,8 @@ def show_cursor(socket_name: str) -> bool:
 
 
 def _target(name: Optional[str]):
-    """('key', keysym) | ('button', n) | ('wheel', n) | None."""
+    """('key', keysym) | ('button', n) | ('wheel', n) | ('type', text) |
+    ('click', (fx, fy)) | None."""
     if not name:
         return None
     n = str(name)
@@ -281,6 +282,12 @@ def _target(name: Optional[str]):
         return ('wheel', 5)
     if low.startswith('type:'):
         return ('type', n[5:])
+    if low.startswith('click:'):
+        try:
+            fx, fy = (float(v) for v in n[6:].split(','))
+            return ('click', (fx, fy))
+        except ValueError:
+            return None
     return ('key', n)
 
 
@@ -320,6 +327,33 @@ class KbmEmulator:
             x.button(v, False)
         elif kind == 'type' and down:
             x.type(v)
+        elif kind == 'click' and down:
+            self._click_at(x, *v)
+
+    def _click_at(self, x: _X, fx: float, fy: float):
+        """'click:fx,fy': left-click that fraction of the player's screen
+        (a mouse-only button, RoR2's lobby invite). Relative moves in small
+        steps, into the top-left corner first."""
+        try:
+            geo = x.d.screen().root.get_geometry()
+            w, h = geo.width, geo.height
+        except Exception:  # noqa: BLE001
+            return
+
+        def glide(dx, dy):
+            n = max(1, int(max(abs(dx), abs(dy)) / 40))
+            for _ in range(n):
+                x.move(dx / n, dy / n)
+                x.flush()
+                time.sleep(0.01)
+        glide(-(w + 200), -(h + 200))
+        glide(int(fx * w), int(fy * h))
+        time.sleep(0.05)
+        x.button(1, True)
+        x.flush()
+        time.sleep(0.05)
+        x.button(1, False)
+        x.flush()
 
     def _stick_keys(self, x: _X, mode, fx: float, fy: float, held: dict, which: str):
         keys = STICK_KEYS.get(mode)
