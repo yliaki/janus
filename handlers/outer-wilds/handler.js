@@ -269,7 +269,8 @@ function patchedGame(ctx, dl) {
 // would clash with OWML) grows each canvas up to the factor, as far as it
 // stays on screen, and shrinks one that a wide tile cuts off. "auto" = the
 // factor that gives back the text size of a 1080p screen: 1 full screen,
-// 2 in a half-height or quarter tile.
+// 2 in a half-height or quarter tile. Default 1.0 (the user's choice,
+// 2026-12-09).
 Janus.addOption("uiScale", {
   label: "UI scale",
   description: "Make menus and HUD bigger in small screens (the most each " +
@@ -277,7 +278,7 @@ Janus.addOption("uiScale", {
                "whole 1080p screen. 1.0 = the game's own (cut off in a wide " +
                "split screen).",
   type: "choice", choices: ["auto", "1.0", "1.25", "1.5", "1.75", "2.0", "2.5"],
-  default: "auto"});
+  default: "1.0"});
 
 function uiFactor(ctx) {
   if (ctx.options.uiScale !== "auto") return parseFloat(ctx.options.uiScale) || 1;
