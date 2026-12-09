@@ -34,7 +34,8 @@
 // Binaries/SETTINGS is a link to a folder in the profile's own prefix,
 // seeded from the install's (HDR/), so settings persist per player and the
 // Steam install is never written. Written before each launch: borderless
-// window at the tile size, Multiplayer on (coop) or off.
+// window at the tile size, upscalers at native resolution (sharp picture),
+// Multiplayer on (coop) or off.
 // Saves: AppData/Roaming/HelloGames/NMS/st_<steamid> in the profile's prefix.
 // Game updates: before each session, payload/janus_pf_check.py compares
 // NMS.exe's PlayFab imports with the stand-ins' exports (a missing one =
@@ -224,10 +225,21 @@ function setProps(file, values) {
 
 Game.play = function (ctx) {
   const dir = `${ctx.winePrefix}/${SETTINGS_REL}`;
+  Janus.run(["chmod", "u+w", `${dir}/TKGRAPHICSSETTINGS.MXML`]);
   if (ctx.width && ctx.height)
     setProps(`${dir}/TKGRAPHICSSETTINGS.MXML`, {
       FullScreen: "false", Borderless: "true",
-      ResolutionWidth: ctx.width, ResolutionHeight: ctx.height});
+      ResolutionWidth: ctx.width, ResolutionHeight: ctx.height,
+      // NMS picks an upscaler by itself (here FSR 2 "Balanced"): in a
+      // 1920x540 tile it rendered at ~1130x320 and looked blurred. It
+      // puts its choice back at start (AntiAliasing "TAA" didn't stay),
+      // so every upscaler renders at the tile size instead ("NativeAA").
+      FFXSR2Quality: "NativeAA", FFXSR4Quality: "NativeAA",
+      XESSQuality: "NativeAA", DLSSQuality: "NativeAA",
+      ResolutionScale: "1.000000", LowestDynamicResScalingFactor: "1.000000"});
+  // Read-only for the session, so NMS keeps these (unlocked again above;
+  // graphics changed in game aren't kept).
+  Janus.run(["chmod", "a-w", `${dir}/TKGRAPHICSSETTINGS.MXML`]);
   const coop = ctx.options.coop && coopOk !== false;
   setProps(`${dir}/GCUSERSETTINGSDATA.MXML`, {Multiplayer: coop ? "true" : "false"});
   if (coop) {
