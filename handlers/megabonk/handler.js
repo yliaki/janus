@@ -231,6 +231,10 @@ Game.play = function (ctx) {
     bepinexConfig(ctx);
     bonkSquadConfig(ctx);
     ctx.env.JANUS_UI_SCALE = String(uiFactor(ctx));
+    // The in-game HUD changes all the time (damage numbers, pop-ups): each
+    // change re-fitted it, and the UI kept resizing during play. Stable: a
+    // canvas never grows again once fitted, it only shrinks if needed.
+    ctx.env.JANUS_UI_STABLE = "1";
     const dlls = ctx.env.WINEDLLOVERRIDES;
     ctx.env.WINEDLLOVERRIDES = (dlls ? dlls + ";" : "") + "winhttp=n,b";
   }

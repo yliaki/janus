@@ -17,7 +17,8 @@
 // swapped (Unity invokes MonoBehaviour messages through the MethodInfo).
 //
 // Env: JANUS_UI_SCALE (1.0-4.0), JANUS_UI_LOG (log path; default
-// janus_uiscale.log beside the DLL), JANUS_UI_VERBOSE=1.
+// janus_uiscale.log beside the DLL), JANUS_UI_VERBOSE=1, JANUS_UI_STABLE=1
+// (a canvas never grows again once fitted, see `stable`).
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -216,6 +217,8 @@ typedef struct {
     char name[64];
     Vec2 orig_ref;
     float current;
+    float cap;                       // busy canvas: the smallest factor fitted since (0 = none)
+    ULONGLONG win_start; int win_count, busy;   // menu changes per 10 s window
     uint32_t sig;
     ULONGLONG refit_at, next_check;
     int streak;
@@ -231,6 +234,13 @@ static void *rejected[256]; static int nrejected;
 #define CHECK_MS 250
 #define PERSIST 3
 #define STEPS 7
+
+// JANUS_UI_STABLE=1: a *busy* canvas (re-fitted for overflow 5+ times
+// within 10 s: an in-game HUD with moving parts, BonkSquad's SquadHud)
+// never grows again, it only shrinks to the smallest factor it needed; it
+// kept changing size during play. Menus fit as before (a cap for every
+// canvas made the main menu small for good after one wide panel).
+static int stable;
 
 static void apply(Managed *m, float f) {
     m->current = f;
@@ -413,8 +423,23 @@ static int measure(Managed *m, Baseline *base, Baseline *rec, int report) {
     return ok;
 }
 
+// An overflow re-fit: 5 within 10 s make the canvas busy (stable mode).
+// Menu changes don't count: quick menu navigation made a main menu busy,
+// and it stayed small.
+static void note_change(Managed *m) {
+    if (!stable || m->busy) return;
+    ULONGLONG now = GetTickCount64();
+    if (now - m->win_start > 10000) { m->win_start = now; m->win_count = 0; }
+    if (++m->win_count >= 5) {
+        m->busy = 1; m->cap = m->current;
+        LOG("'%s' changes often (a HUD): factor %.3f from now on, smaller only if needed", m->name, m->current);
+    }
+}
+
 static void fit(Managed *m, const char *why) {
     float before = m->current;
+    int overflow = strcmp(why, "overflow") == 0;
+    if (overflow) note_change(m);
     Baseline *b = baseline_for(m, m->sig);
     if (!b) { b = calloc(1, sizeof *b); b->sig = m->sig; b->next = m->baselines; m->baselines = b; }
     apply_now(m, 1.0f);
@@ -429,6 +454,14 @@ static void fit(Managed *m, const char *why) {
         }
         hi = lo;
         apply_now(m, hi);
+    }
+    // Overflow at the current factor: only ever smaller (a HUD with moving
+    // parts measured differently each time and flipped 2.0 <-> 1.7 every
+    // 0.75 s, BonkSquad's SquadHud).
+    if (overflow && before > 0 && hi > before) { hi = before; apply_now(m, hi); }
+    if (stable && m->busy) {
+        if (m->cap > 0 && hi > m->cap) { hi = m->cap; apply_now(m, hi); }
+        m->cap = hi;
     }
     int i;
     for (i = 0; i < m->nlearned && m->learned[i].sig != m->sig; i++) ;
@@ -451,7 +484,9 @@ static void menu_changed(Managed *m, uint32_t sig) {
     m->streak = 0;
     for (int i = 0; i < m->nlearned; i++)
         if (m->learned[i].sig == sig) {
-            apply_now(m, m->learned[i].f);
+            float f = m->learned[i].f;
+            if (stable && m->busy && m->cap > 0 && f > m->cap) f = m->cap;
+            apply_now(m, f);
             m->refit_at = GetTickCount64() + SETTLE_MS;
             return;
         }
@@ -786,6 +821,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r) {
     if (!(factor >= 1.0f)) factor = 1.0f;
     if (factor > 4.0f) factor = 4.0f;
     verbose = GetEnvironmentVariableA("JANUS_UI_VERBOSE", buf, sizeof buf) && buf[0] == '1';
+    stable = GetEnvironmentVariableA("JANUS_UI_STABLE", buf, sizeof buf) && buf[0] == '1';
     if (GetEnvironmentVariableA("JANUS_SCREEN_SIZE", buf, sizeof buf)) sscanf(buf, "%dx%d", &want_w, &want_h);
     if (GetEnvironmentVariableA("JANUS_SIZE_FILE", path, MAX_PATH) && path[0] == '/' && want_w > 0
             && GetEnvironmentVariableA("JANUS_RESIZE", buf, sizeof buf) && buf[0] == '1') {
