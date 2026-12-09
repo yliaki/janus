@@ -49,12 +49,17 @@ Game.staggerSeconds = 6;
 // doesn't come up under Goldberg): L3+R3 opens Janus's.
 Game.oskEnabled = true;
 Game.launchMessage =
-  "Multiplayer comes from the Seamless Co-op mod.\n\n" +
-  "Each player loads or creates a character (for the name: L3+R3 opens the " +
-  "on-screen keyboard). The multiplayer items work " +
-  "from the first Site of Grace on (after the tutorial cave).\n" +
-  "Host (player 1): Items → Tiny Great Pot.\n" +
-  "Everyone else: Items → Effigy of the Martyr. The password is already set.";
+  "Playing together (Seamless Co-op mod), step by step:\n" +
+  "1. Everyone loads a character or creates one (name: L3+R3 opens the " +
+  "on-screen keyboard).\n" +
+  "2. New characters play the short opening until the first Site of Grace, " +
+  "\"The First Step\", outside the starting cave (about 5 minutes; the " +
+  "cave's tutorial is optional). Co-op items don't work before that.\n" +
+  "3. Player 1 (host): Inventory -> Items -> Tiny Great Pot. That opens " +
+  "the session.\n" +
+  "4. Everyone else: Inventory -> Items -> Effigy of the Martyr. You " +
+  "appear next to the host. The password is already set.\n" +
+  "Leaving: Separating Mist.";
 
 const ERSC = {
   version: "2.0.3",
