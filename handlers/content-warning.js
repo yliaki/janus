@@ -41,6 +41,9 @@ Game.goldbergInvites = true;      // in-game "Invite" pulls in running instances
 Game.goldbergRealTicket = true;   // real Steam ticket for Landfall's Photon app
 Game.oskEnabled = true;
 Game.unityUiScale = true;         // "UI scale" option (BepInEx, NOTES.md)
+// "auto" (2.0 in a 1920x540 tile) ran the main menu off the top, over the
+// logo (2026-12-09); 1.2 fits.
+Game.uiScaleDefault = "1.2";
 Game.resizeGame = "unity";        // re-flow: the plugin resizes it to its new tile
 // Experimental: the helmet HUD's corner groups sit at the screen edges, so the
 // canvas as a whole can't grow; grow each group toward the centre instead.
