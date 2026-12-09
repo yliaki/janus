@@ -76,14 +76,15 @@ if (!Janus.getOption("steamInput")) {
   Game.requireSteamInput = false;
   Game.extraEnv = {JANUS_NO_STEAM_INPUT: "1"};
 }
-const UI_SCALES = [];
+const UI_SCALES = ["auto"];
 for (let i = 10; i <= 25; i++) UI_SCALES.push((i / 10).toFixed(1));
 Janus.addOption("uiScale", {
   label: "UI scale",
   description: "Enlarge the game's menus and HUD in small screens. Each menu " +
                "grows up to this factor, only as far as it still fits on " +
-               "screen. 1.0 = the game's own size (nothing injected).",
-  type: "choice", choices: UI_SCALES, default: "1.0"});
+               "screen. \"auto\" = as big as on a whole 1080p screen (2x in a " +
+               "half or quarter screen). 1.0 = the game's own size (nothing injected).",
+  type: "choice", choices: UI_SCALES, default: "auto"});
 Janus.addOption("importSave", {
   label: "Copy my save into",
   description: "Copy your real Steam Cloud save (talents, unlocks) into a " +
@@ -141,7 +142,13 @@ Game.onMirrorReady = function (ctx) {
     ""].join("\r\n"));
 };
 
-const uiScale = ctx => parseFloat(ctx.options.uiScale) || 1;
+// "auto": the size the UI has on a whole 1080p screen (bepinex.auto_factor).
+function uiScale(ctx) {
+  if (ctx.options.uiScale !== "auto") return parseFloat(ctx.options.uiScale) || 1;
+  if (!ctx.width || !ctx.height) return 1;
+  const eff = Math.min(ctx.height, ctx.width * 9 / 16);
+  return Math.max(1, Math.min(2.5, Math.round(1080 / eff * 4) / 4));
+}
 
 // The loader passes its own arguments on to the game.
 Game.buildCommand = function (ctx) {

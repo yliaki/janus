@@ -17,13 +17,75 @@ which an installed Janus doesn't include.
 
 A handler is done when, in a real `steam-split` session with one pad per tile:
 
-1. every instance starts, at its tile's size, without error dialogs;
-2. each pad drives **only** its own tile (check it, don't assume);
-3. the players can get into **one game together**, and the launch message says how;
+1. every instance starts, at its tile's size and **filling it** (no black bars, or you know
+   why it can't), without error dialogs, startup movies or first-run screens in the way;
+2. each pad drives **only** its own tile (check it, don't assume), and the whole way from
+   launch to playing together works **with controllers only**;
+3. the players can get into **one game together** with as few steps as the game allows (no
+   typed IP addresses), and the launch message says how;
 4. saves/settings land per player profile, and the real install and the Steam account's
    real saves are never written (unless the handler deliberately uses them for the owner);
-5. the UI is readable in a small tile (or you know why it can't be);
-6. it's documented: a header comment in the handler saying what works and why.
+5. the UI is readable **on a TV from the sofa** in every split layout (or you know why it
+   can't be), see section 7;
+6. it's documented: a header comment in the handler saying what works and why, and which
+   options players may want to change.
+
+## 0. What players should experience (read this first)
+
+A handler is judged by how it feels on the couch, not by whether the game technically starts.
+Most players launch Janus straight into Big Picture with a controller each, on a TV, and want
+to be playing together a minute later. Go through this list for every game, and **fix what
+you can with a mod of your own** (BepInEx/OWML/Modding API plugins, IL2CPP/Unreal injection,
+config and save edits, binary patches, local stand-ins for online services). Writing a small
+per-game mod is normal here, not a last resort: see Outer Wilds (auto-join), Hollow Knight
+(bigger text), Noita (view size), Elden Ring (exe patches), No Man's Sky (local PlayFab).
+
+- **Controllers all the way.** Every step from launch to playing together must work with the
+  pad. Screens that need a keyboard or mouse (name entry, typing an IP, a "click to continue"
+  dialog, a menu without pad navigation) are bugs to fix: a mod that fills the field or skips
+  the screen, `Game.oskEnabled` for real text entry, `Game.keyboardMouse` mapping as a last
+  resort.
+- **Cursor visibility.** If the game shows a mouse cursor: is it visible when a pad drives it
+  (`Game.keyboardMouse` through gamescope's libei draws it; the XTest fallback doesn't), and
+  when a player uses a real mouse? A pointer that moves invisibly makes a menu unusable.
+- **The window fills its tile.** Check the gamescope window at 1920x540 and 960x1080 (and
+  960x540): does the game render at the tile size, or letterbox/pillarbox to 16:9, or keep an
+  old saved resolution? Fix it through the game's settings, registry or command line, or a
+  patch (Elden Ring removes its letterbox in the exe). Note what can't be fixed.
+- **Joining and leaving mid-session.** When a player joins late or leaves, do the remaining
+  windows re-tile and does each game fill its new tile (`Game.reflow`, `Game.lateJoin`,
+  `Game.resizeGame`)? If the game ignores window resizes, say so in the header; try a fix if
+  it's cheap.
+- **Getting into one game.** Make the lobby step as short as possible: invites that pull the
+  others in, auto-join mods, local stand-ins for online services, pre-filled addresses
+  (Outer Wilds joins 127.0.0.1 by itself once the host is up). Typing IPs, codes or lobby IDs
+  with a pad is the worst case: fix it with a mod or the OSK at least.
+- **Start in the same place.** In split screen people want to play right away, not spend ten
+  minutes finding each other. If the game spawns joiners elsewhere (their own save position,
+  a random spawn), consider a mod or option to spawn them at the host (default **on** for games
+  where it matters), and say in the launch message how to meet up if it can't be fixed.
+- **Tutorials.** If the game forces a tutorial or prologue before co-op is possible, add an
+  option to skip it where the game allows (save flag, config, mod). Default **off** (a first
+  play-through may want it), and say in the handler header and the option description that
+  players can turn tutorials off in Janus's game options.
+- **Startup movies, splash screens, first-run screens** (logos, EULA/privacy prompts already
+  accepted by the owner, brightness/overscan calibration, language pick): skip them by default
+  (command-line flags, config/registry values, deleting/renaming intro videos in the mirror,
+  never in the install). Hollow Knight seeds its calibration prefs; Elden Ring's Seamless Co-op
+  skips the splash screens.
+- **Text readability**: see section 7. Bigger UI on by default.
+- **One soundtrack, sensible audio** (section 6), no pause or mute when a tile loses focus,
+  rumble only on the player's own pad.
+- **Names and identity**: each player's profile name in game (not "Player 2"), the host
+  marked (`Game.hostPlayer`/`hostNote`) when the host's choice matters.
+- **Game updates**: if the handler patches binaries or depends on a game version, detect a
+  changed version (hashes, version strings, import tables) and warn with what to do instead of
+  failing silently (No Man's Sky's `janus_pf_check.py`, Hollow Knight's version check).
+
+**Defaults are ON.** Every convenience above (UI scale/fit, skipping intros, auto-join, same
+spawn, mods that fix menus) defaults to on, with an option to turn it off. Only things that
+change the game itself for players who may not want it (tutorial skip, unlocking DLC,
+cheats) default off. A player should never have to visit the options to get a good session.
 
 Ground rules:
 - **Handler first.** Game quirks belong in the handler (`~/.config/janus/games/<game>.js`, or
@@ -213,7 +275,23 @@ Goldberg variants:
 
 ## 7. UI scale (small tiles)
 
-In a 1920x540 tile most games draw their UI at half size. Options, cheapest first:
+In a 1920x540 tile most games draw their UI at half size, and players sit 2–3 m from a TV.
+Rough numbers: text 24 px tall on a 1080p screen is 14–31 arcminutes on a 43–65" TV from
+2–3 m when shown full screen; in any 2–4 player split (UI at half size) it drops to 7–15
+arcminutes, where about 20 is comfortable and below 10 is hard to read. The TV's resolution
+doesn't change this, only the UI's share of the screen. So:
+
+- **Turn UI scaling on by default**, for every game where a mechanism exists, with the
+  "auto" setting (`bepinex.auto_factor`: the size the UI would have on a whole 1080p screen,
+  i.e. about 2x in half and quarter tiles, clamped so menus still fit). Don't leave it off
+  just because the factor would be 1.0 for some layout: the fit also keeps menus on screen.
+- Check it the way players see it: screenshots of the main menu, lobby, HUD, inventory and
+  dialogue at 1920x540, 960x1080 and 960x540, judged at the size they'd appear on a TV.
+- When the whole game is drawn at a fixed aspect (Hollow Knight's 16:9 HUD camera, Elden
+  Ring's 16:9 menus), scaling everything is impossible; enlarge the text that has room
+  (descriptions, dialogue) with a small mod instead.
+
+Options, cheapest first:
 
 - **Nothing to do**: games whose UI is sized in pixels get bigger UI from the GUI's render
   scale (Settings → Game → Render scale). Most Unity/Unreal games scale UI with the screen, so this
@@ -274,7 +352,8 @@ In a 1920x540 tile most games draw their UI at half size. Options, cheapest firs
   read with `ctx.options.key` in hooks, `Janus.getOption(key)` at top level (e.g. to switch
   `Game.*` fields or the launch message by option: Palworld, Factorio, Gunfire Reborn).
 - `Game.launchMessage`: only what players must know **before** starting (how to join, which
-  button, tutorial skip). Short.
+  button, how to meet up, tutorial skip). Short: it's read from the couch.
+- Option descriptions say what the default does and why someone might change it.
 - `Janus.warn` / `Janus.error` for problems the user must act on (missing tool, game update
   broke a patch); `Janus.log` for everything else.
 - Try both splits (top/bottom vs side by side) once it runs; set
@@ -335,3 +414,8 @@ Get any of these from the hub to read them (`janus-cli hub get <appid>` → `~/.
 | Source engine, `steamInputFilter`, unfocused-pause/mute ini settings | `left-4-dead-2.js`, `sven-coop.js`, `borderlands-2.js` |
 | Controller as keyboard/mouse | `supermarket-together.js` |
 | Game's own pad support + a few keys (`keyboardMouse.keepPad`), game's own server via `Janus.spawn`, settings as command-line console commands | `ddnet.js` |
+| Auto-join mod (OWML), UI fit as an OWML mod | `outer-wilds/` |
+| Modding API text mod, first-run prefs seeded, game version check | `hollow-knight/` |
+| Exe patches per tile (resolution, letterbox), mod launcher via `buildCommand`, DLC config | `elden-ring/` |
+| Local stand-ins for an online service + broker via `Janus.spawn`, update detection | `no-mans-sky/` |
+| View size mod (magic numbers), co-op mod setup | `noita/` |

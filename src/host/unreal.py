@@ -64,10 +64,15 @@ def by_height_option_spec() -> dict:
     }
 
 
+# Without the per-screen fit one factor applies to all UI, so "auto" is
+# capped lower there: a 2x menu would run off a 1920x540 tile.
+NO_FIT_AUTO_CAP = 1.25
+
+
 def option_spec(fit: bool = False) -> dict:
-    # "auto" by default only with the per-screen fit: one fixed factor for
-    # all UI can push a menu off a narrow screen.
-    spec = bepinex.ui_scale_option_spec(bepinex.UI_SCALE_AUTO if fit else '1.0')
+    # "auto" by default (bigger UI is the point of a TV split screen); without
+    # the fit it stays at NO_FIT_AUTO_CAP.
+    spec = bepinex.ui_scale_option_spec(bepinex.UI_SCALE_AUTO)
     if fit:
         spec['description'] = ('Makes the game\'s menus and HUD bigger (Unreal '
                                'Engine UI scale, via UE4SS). Each screen is '
@@ -78,20 +83,20 @@ def option_spec(fit: bool = False) -> dict:
     else:
         spec['description'] = ('Makes the game\'s menus and HUD bigger (Unreal '
                                'Engine UI scale, one factor for all UI: if a menu '
-                               'runs off screen, lower it). "auto" = as big as on '
-                               'a whole 1080p screen. 1.0 = off.')
+                               'runs off screen, lower it). "auto" = a bit bigger '
+                               f'in a split screen (up to {NO_FIT_AUTO_CAP}x). 1.0 = off.')
     return spec
-
-
-def _default(script) -> str:
-    return bepinex.UI_SCALE_AUTO if script.get('unrealUiFit') else '1.0'
 
 
 def scale(script, size=None) -> float:
     """The UI scale for a tile of *size* (w, h; "auto" needs it)."""
     if script is None or not script.get('unrealUiScale'):
         return 1.0
-    return bepinex.option_factor(script, size, _default(script))
+    f = bepinex.option_factor(script, size, bepinex.UI_SCALE_AUTO)
+    raw = str(script.options.get(bepinex.UI_SCALE_OPTION) or bepinex.UI_SCALE_AUTO)
+    if raw == bepinex.UI_SCALE_AUTO and not script.get('unrealUiFit'):
+        f = min(f, NO_FIT_AUTO_CAP)
+    return f
 
 
 def fit_needed(script, size=None) -> bool:
