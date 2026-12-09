@@ -15,6 +15,11 @@
 //   locks the instance to keyboard/mouse and its pad is ignored.
 // - Co-op: host an online lobby from Crime.net in one tile, "Invite" in the
 //   lobby pulls in the others (validated 2026-10-16).
+// - First start per profile: the privacy policy / EULA dialog opens with
+//   "Decline and close game" selected, so A quits. The acceptance lives in
+//   the encrypted save (GSE Saves/218620/remote/save000.sav in the
+//   profile's prefix), so it can't be pre-seeded; the launch message says
+//   to press Up first (2026-12-09).
 // - Single instance: a Local\ mutex ("Another instance of PAYDAY 2 is
 //   already running") only reaches processes of one wineserver = one
 //   prefix. Every isolation mode but "none" gives each player their own.
@@ -36,6 +41,8 @@ Game.launchMessage =
   "their CONTROLLER. Don't touch the keyboard or mouse: the first device " +
   "used there becomes that game's only input, and its controller is then " +
   "ignored until the game is restarted.\n\n" +
+  "First start of a player: the \"Welcome to PAYDAY 2\" agreement opens " +
+  "with DECLINE AND CLOSE GAME selected. Press Up, then A on ACCEPT.\n\n" +
   "To play together: one player hosts an online lobby from Crime.net, then " +
   "chooses \"Invite\" in the lobby to bring in the others.";
 
