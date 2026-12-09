@@ -41,6 +41,7 @@ Game.isolation = "secondary";     // saves are keyed by Steam ID: the owner keep
 Game.borderless = false;
 Game.goldberg = true;
 Game.goldbergDisableLan = false;  // the LAN server list goes through Goldberg's LAN
+Game.oskEnabled = true;           // L3+R3: a new world needs a typed name
 Game.unrealUiScale = true;        // "UI scale" options (Engine.ini)
 
 Janus.addOption("dx11", {

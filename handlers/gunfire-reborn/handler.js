@@ -90,7 +90,9 @@ Janus.addOption("importSave", {
   description: "Copy your real Steam Cloud save (talents, unlocks) into a " +
                "player's profile the first time it plays: \"all\" = every " +
                "profile, \"first\" = only the Steam account's player. It is a " +
-               "copy: your real save is never written. \"none\" = fresh start.",
+               "copy: your real save is never written. \"none\" = fresh start: " +
+               "a new player first plays the game's tutorial level, which " +
+               "\"all\" skips (your save has it done).",
   type: "choice", choices: ["all", "first", "none"], default: "none"});
 
 // ColdClientLoader + steamclient64.dll + steam_settings/ for this instance:
