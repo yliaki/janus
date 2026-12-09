@@ -29,3 +29,29 @@ Game.goldbergInvites = true;      // "Invite players" pulls in running instances
 Game.oskEnabled = true;
 Game.unityUiScale = true;         // "UI scale" option (BepInEx, NOTES.md)
 Game.resizeGame = "unity";        // re-flow: the plugin resizes it to its new tile
+
+// Unity PlayerPrefs DWORDs in the prefix's registry (HKCU\Software\<key>),
+// set only where the game hasn't stored a value yet. The prefix isn't
+// running before launch, so user.reg can be edited as text.
+function seedRegistry(ctx, key, vals) {
+  const reg = `${ctx.winePrefix}/user.reg`;
+  if (!ctx.winePrefix || !Janus.exists(reg)) return;
+  const head = `[${key}]`;   // as written in user.reg: Software\\Company\\Game
+  const lines = Janus.readFile(reg).split("\n");
+  let start = lines.findIndex(l => l.startsWith(head));
+  if (start < 0) { lines.push("", `${head} 0`); start = lines.length - 1; }
+  let end = start + 1;
+  while (end < lines.length && !lines[end].startsWith("[")) end++;
+  for (const [name, v] of Object.entries(vals)) {
+    if (lines.slice(start, end).some(l => l.startsWith(`"${name}"=`))) continue;
+    lines.splice(end - (lines[end - 1] === "" ? 1 : 0), 0, `"${name}"=dword:${(v >>> 0).toString(16).padStart(8, "0")}`);
+    end++;
+  }
+  Janus.writeFile(reg, lines.join("\n"));
+}
+
+// The first-start setup page (settings walkthrough) of a fresh profile:
+// skipped, the game's defaults kept.
+Game.play = function (ctx) {
+  seedRegistry(ctx, "Software\\\\LandCrab\\\\PEAK", {"FirstTimeStartup2_h2450863645": 1});
+};

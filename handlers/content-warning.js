@@ -110,3 +110,30 @@ Game.onMirrorReady = function (ctx) {
   swapAppId(file, STOCK_PUN, ctx.options.photonAppId, "PUN");
   swapAppId(file, STOCK_VOICE, ctx.options.photonVoiceAppId, "Voice");
 };
+
+// Unity PlayerPrefs DWORDs in the prefix's registry (HKCU\Software\<key>),
+// set only where the game hasn't stored a value yet. The prefix isn't
+// running before launch, so user.reg can be edited as text.
+function seedRegistry(ctx, key, vals) {
+  const reg = `${ctx.winePrefix}/user.reg`;
+  if (!ctx.winePrefix || !Janus.exists(reg)) return;
+  const head = `[${key}]`;   // as written in user.reg: Software\\Company\\Game
+  const lines = Janus.readFile(reg).split("\n");
+  let start = lines.findIndex(l => l.startsWith(head));
+  if (start < 0) { lines.push("", `${head} 0`); start = lines.length - 1; }
+  let end = start + 1;
+  while (end < lines.length && !lines[end].startsWith("[")) end++;
+  for (const [name, v] of Object.entries(vals)) {
+    if (lines.slice(start, end).some(l => l.startsWith(`"${name}"=`))) continue;
+    lines.splice(end - (lines[end - 1] === "" ? 1 : 0), 0, `"${name}"=dword:${(v >>> 0).toString(16).padStart(8, "0")}`);
+    end++;
+  }
+  Janus.writeFile(reg, lines.join("\n"));
+}
+
+// The first-start screen of a fresh profile: skipped.
+const prevPlay = Game.play;
+Game.play = function (ctx) {
+  if (prevPlay) prevPlay(ctx);
+  seedRegistry(ctx, "Software\\\\Landfall Games\\\\Content Warning", {"FirstTime10_h3910455307": 1});
+};
