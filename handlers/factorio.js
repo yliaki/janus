@@ -31,6 +31,15 @@
 //   default server settings are Public + "verify user identity", which offline
 //   LAN names can't pass, hence the --server-settings file; the menu's Host
 //   dialog takes the same defaults from config.ini [multiplayer-lobby].
+// - BROKEN since Factorio 2.1 (2026-11), found 2026-12-09: bin/x64/factorio
+//   is now a wrapper script that execs bin/x64_/factorio, RUNPATH $ORIGIN,
+//   with Valve's libsteam_api.so beside it. Through the mirror's symlinks
+//   $ORIGIN is the real install: every instance runs on the real Steam
+//   account, same name, and the host refuses the others
+//   ("UserWithThatNameAlreadyInGame"). Running a real copy of x64_/factorio
+//   from the mirror does load Goldberg, but the vendored gbe_fork
+//   (2026-05-30) lacks SteamUtils011 and Factorio exits at start (code 73).
+//   gbe_fork release-2026_09_27 has SteamUtils011 (untested here).
 Game.appid = 427520;
 Game.name = "Factorio";
 Game.maxPlayers = 4;
