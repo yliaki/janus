@@ -10,8 +10,12 @@ Game.minimumJanusVersion = "1.0.1";  // older Janus kept a saved -dx11 next to t
 Game.appid = 3949040;
 Game.name = "RV There Yet?";
 Game.launchMessage =
-  "To play together: one player hosts a game and uses the invite button; " +
-  "the others join automatically.";
+  "To play together: player 1 chooses New Game, types a game name (L3+R3 " +
+  "opens the on-screen keyboard), Start Game, then in the pause menu " +
+  "(Start) Invite Friends: the others join automatically.";
+// New Game needs a typed name (3-8 characters). Validated 2026-12-09 with
+// pads only: name via the OSK, pause menu -> Invite Friends, player 2 in.
+Game.oskEnabled = true;
 Game.gameArgs = "-fullscreen";
 Game.exeName = "Ride-Win64-Shipping.exe";   // UE4SS (unrealUiFit) goes next to it
 Game.isolation = "prefix";
