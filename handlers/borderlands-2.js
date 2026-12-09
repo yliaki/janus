@@ -10,7 +10,10 @@
 // - Co-op: Network Options = Online Friends Only (the default), one instance
 //   starts a game, the others select that player's name on the main menu.
 //   Goldberg LAN discovery is left on so the instances appear to each other
-//   as Steam friends.
+//   as Steam friends. Validated pad-only 2026-12-09 (2 x 1920x540): the
+//   joiner's main menu lists the host's party at the top right (d-pad
+//   right, down to the host's name, A -> Join Game -> Play) and both play
+//   in the same world.
 // - Saves: <XDG_DATA_HOME>/aspyr-media/borderlands 2/willowgame/savedata/
 //   <steamid>/. Goldberg reports each profile's Steam ID (the owner's real
 //   one), so saves follow the profile; `secondary` isolation keeps the
