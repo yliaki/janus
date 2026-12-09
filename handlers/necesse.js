@@ -34,7 +34,15 @@ Game.resizeGame = "window";
 
 Game.play = function (ctx) {
   var cfg = ctx.home + "/.config/Necesse/cfg/settings.cfg";
-  if (!Janus.exists(cfg)) return;   // first run: the game writes it (Borderless)
+  // First start of a profile: no settings yet, and the game's own default
+  // (Borderless) filled a monitor-sized screen, shrunk into the tile with
+  // tiny text (2026-12-09). Start from the real settings (options only, no
+  // saves) when there are any.
+  // The real home: the profiles dir lives in it (~/.local/share/janus/profiles).
+  var real = ctx.profilesDir.replace(/\/\.local\/share\/janus\/profiles\/?$/, "") +
+             "/.config/Necesse/cfg/settings.cfg";
+  if (!Janus.exists(cfg) && Janus.exists(real) && real !== cfg) Janus.copy(real, cfg);
+  if (!Janus.exists(cfg)) return;   // no settings anywhere: the game writes them
   if (Janus.replaceLine(cfg, "^\\s*displayMode\\s*=", "\t\tdisplayMode = Windowed, // Windowed, Borderless, Fullscreen") > 0)
     Janus.log("Necesse: windowed (Janus resizes it with its tile)");
 };
