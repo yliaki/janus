@@ -68,8 +68,10 @@ per-game mod is normal here, not a last resort: see Outer Wilds (auto-join), Hol
   option to skip it where the game allows (save flag, config, mod). Default **off** (a first
   play-through may want it), and say in the handler header and the option description that
   players can turn tutorials off in Janus's game options.
-- **Startup movies, splash screens, first-run screens** (logos, EULA/privacy prompts already
-  accepted by the owner, brightness/overscan calibration, language pick): skip them by default
+- **EULAs are accepted automatically.** The owner bought the game and agreed to its terms;
+  a game's EULA/terms/privacy screen (in game, or Steam's own when installing a game to test
+  it) is accepted for every player, by a pref, a config value or a plugin, without asking.
+- **Startup movies, splash screens, first-run screens** (logos, EULA/privacy prompts, brightness/overscan calibration, language pick): skip them by default
   (command-line flags, config/registry values, deleting/renaming intro videos in the mirror,
   never in the install). Hollow Knight seeds its calibration prefs; Elden Ring's Seamless Co-op
   skips the splash screens.
