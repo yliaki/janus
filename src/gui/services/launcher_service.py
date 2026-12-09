@@ -1292,12 +1292,19 @@ class LauncherService(QObject):
             print('[launcher] osk: not in the nested KWin (use Steam + X)', flush=True)
             return
         args = ['python3', '-m', 'src.host.osk']
+        focus = ''
+        try:
+            pts = self._script.get('oskFocusClicks') if self._script is not None else None
+            focus = ';'.join(f'{float(x)},{float(y)}' for x, y in (pts or []))
+        except (TypeError, ValueError):
+            focus = ''
         for ctrl, pid in self._osk_pending.items():
             args.extend(['--bind', f'{ctrl}:{pid}'])
         try:
             self._osk_proc = subprocess.Popen(
                 args,
-                env=dict(os.environ, JANUS_OSK_VIRTUAL='1' if self._osk_virtual else '0'),
+                env=dict(os.environ, JANUS_OSK_VIRTUAL='1' if self._osk_virtual else '0',
+                         JANUS_OSK_FOCUS_CLICKS=focus),
                 cwd=str(Path(__file__).parent.parent.parent.parent),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,

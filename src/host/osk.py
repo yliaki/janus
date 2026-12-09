@@ -86,6 +86,21 @@ _DPAD_DIR = {BTN_DPAD_UP: -1, BTN_DPAD_DOWN: +1, BTN_DPAD_LEFT: -2, BTN_DPAD_RIG
 
 # ── keyboard layout ──────────────────────────────────────────────────
 
+def _focus_clicks() -> list:
+    """JANUS_OSK_FOCUS_CLICKS="fx,fy;fx,fy" (from Game.oskFocusClicks)."""
+    out = []
+    for part in os.environ.get('JANUS_OSK_FOCUS_CLICKS', '').split(';'):
+        try:
+            fx, fy = (float(v) for v in part.split(','))
+            out.append((fx, fy))
+        except ValueError:
+            continue
+    return out
+
+
+FOCUS_CLICKS = _focus_clicks()
+
+
 class Key:
     """One key: label/keysym, and the shifted label/keysym (None = same)."""
     __slots__ = ('label', 'sym', 'slabel', 'ssym', 'width', 'action')
@@ -346,6 +361,37 @@ class Injector:
                            capture_output=True, timeout=2)
         subprocess.run(['xdotool', 'key', '--clearmodifiers', keysym],
                        capture_output=True, timeout=2)
+
+    def click_at(self, points, w: int, h: int) -> None:
+        """Left-click each (fx, fy) fraction of the w x h tile (Game.
+        oskFocusClicks: text fields a pad can't focus, Valheim). Relative
+        pointer moves only: into the top-left corner first, then across."""
+        dev = self._connect()
+        if dev is None:
+            return
+
+        def glide(dx, dy):
+            # Small steps: one large relative jump didn't land where meant
+            # (it ended below Valheim's name field).
+            n = max(1, int(max(abs(dx), abs(dy)) / 40))
+            for _ in range(n):
+                dev.move(dx / n, dy / n)
+                dev.flush()
+                time.sleep(0.01)
+        try:
+            for fx, fy in points:
+                glide(-(w + 200), -(h + 200))
+                time.sleep(0.05)
+                glide(int(fx * w), int(fy * h))
+                time.sleep(0.05)
+                dev.button(1, True)
+                dev.flush()
+                time.sleep(0.05)
+                dev.button(1, False)
+                dev.flush()
+                time.sleep(0.05)
+        except Exception as e:  # noqa: BLE001
+            print(f'[osk] {self.wmclass}: click failed ({e})', flush=True)
 
     def close(self):
         if self._dev is not None:
@@ -716,6 +762,8 @@ class OSKController(QObject):
         would pop an OSK over the whole screen)."""
         return not self._bindings or js_index in self._bindings
 
+    _focus_turn: dict = {}
+
     def on_summon(self, js_index: int):
         if not self._allowed(js_index):
             return
@@ -730,6 +778,15 @@ class OSKController(QObject):
                 return
             s = QApplication.primaryScreen().geometry()
             geom = (s.x(), s.y(), s.width(), s.height())
+        if FOCUS_CLICKS and self._bindings:
+            # One point per opening, the next one each time: a second click
+            # on empty space would take the focus away from the first field.
+            # After the L3+R3 release, which the game sees too (a click
+            # right away was undone: the field lost the focus again).
+            n = self._focus_turn.get(js_index, 0)
+            self._focus_turn[js_index] = n + 1
+            pt, inj = FOCUS_CLICKS[n % len(FOCUS_CLICKS)], self._injector(js_index)
+            QTimer.singleShot(400, lambda: inj.click_at([pt], geom[2], geom[3]))
         w = self._window(js_index)
         w.position_over(geom)
         w.show()

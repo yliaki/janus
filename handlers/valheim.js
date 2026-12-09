@@ -33,9 +33,16 @@ Game.goldberg = true;
 Game.goldbergDisableLan = false;   // the lobby/server list between instances
 Game.goldbergInvites = true;
 Game.oskEnabled = true;            // character and world names
+// Valheim's name fields only take focus from a mouse click (a pad can't
+// select them, and typing went nowhere): the keyboard clicks the field
+// first, the character name's when it opens, the world name's the next
+// time (2026-12-09, 1920x540).
+Game.oskFocusClicks = [[0.516, 0.865], [0.516, 0.433]];
 Game.mirrorCopyInstead = ["valheim.x86_64"];
 Game.mirrorExclude = ["unity.lock"];
 Game.launchMessage =
+  "Names (new character, new world): L3+R3 opens the on-screen keyboard; " +
+  "if the letters don't appear, close it and press L3+R3 again.\n\n" +
   "To play together: one player picks a character, then a world, ticks " +
   "\"Start server\" (leave \"Crossplay\" OFF) and starts. The others pick " +
   "a character, open Join Game, and choose the host's world on the " +
