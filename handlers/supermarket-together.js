@@ -11,10 +11,26 @@
 // main action, RMB secondary, E build, F drop, Space jump, Left Shift sprint,
 // Tab builder, mouse wheel menu next/previous, C crouch, Z/X builder tabs,
 // P / Escape menu, T chat, 1-8 dances.
+//
+// Joining (validated 2026-12-09, 2 x 1920x540): the host's store must be
+// "Only Friends" or public (New Store: the arrows next to "Private"; a
+// private store has no join code, "NO GAME CODE"); it then appears in Join
+// Store's list of every other instance (Goldberg LAN friends) and Join
+// puts them in it ("New player connected"). The join code also works:
+// pause menu "Copy join code to clipboard" in the host, the paste button
+// in the joiner (the instances share the clipboard).
+// UI: Game.unityUiScale (auto: 2x in half/quarter tiles) — menus and HUD
+// readable; the language list on the title screen runs a little off the
+// bottom at 1920x540.
 Game.appid = 2709570;
 Game.name = "Supermarket Together";
 Game.maxPlayers = 4;
 Game.launchMessage =
+  "To play together: player 1 picks New Store, sets \"Private\" to \"Only " +
+  "Friends\" (the arrows), types a name (click the field, then View/Back) " +
+  "and Create. The others pick Join Store: the store is in the list (the " +
+  "refresh button at the bottom left if not), click Join. A Private store " +
+  "can't be joined.\n\n" +
   "Supermarket Together only takes keyboard and mouse, so Janus turns each " +
   "controller into its own keyboard and mouse: left stick walks, right stick " +
   "looks around and moves the menu cursor, RT clicks (main action), LT right-" +
@@ -28,6 +44,7 @@ Game.borderless = false;
 Game.goldberg = true;
 Game.goldbergDisableLan = false;  // invites need LAN discovery
 Game.goldbergInvites = true;
+Game.unityUiScale = true;         // "UI scale" option (BepInEx), auto by default
 Game.keyboardMouse = {
   leftStick: "wasd",
   rightStick: "mouse",
