@@ -223,6 +223,9 @@ function writeConfig(dir, ctx, isReal) {
     set.VolumeMusic = 0;
   }
   if (!c.LastLaunchedVersion) set.LastLaunchedVersion = lastLaunchedVersion(ctx);
+  // No language yet: the first start stops at "Select language" (a pad
+  // could pick it, but it's one more screen before playing). English.
+  if (!c.Language) set.Language = "en-US";
   Janus.writeJson(cfg, Object.assign(c, set));
 }
 
