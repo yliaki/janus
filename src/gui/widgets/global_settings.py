@@ -101,6 +101,8 @@ class GlobalSettings(QWidget):
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._tabs.addTab(scroll, "All settings")
+        from .shader_cache_panel import ShaderCachePanel
+        self._tabs.addTab(ShaderCachePanel(), "Storage")
         self._tabs.addTab(self._build_about_tab(), "About")
 
         self._sheet = {}          # handler property sheet (camelCase keys)

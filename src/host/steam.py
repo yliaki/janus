@@ -2425,22 +2425,16 @@ def library_appids(steam_root=None) -> set:
     return found
 
 
-def get_installed_games(steam_root=None) -> List[Dict]:
-    """
-    Scan all Steam library folders for installed games.
-
-    If ``steam_root`` is None, every discovered Steam root (native, Flatpak,
-    Snap) is searched; duplicates by appid are dropped (first-seen wins).
-
-    Returns:
-        List of dicts with keys: appid (int), name (str), library_path (str)
-    """
+def all_steamapps_dirs(steam_root=None) -> List[Path]:
+    """Every library's steamapps/ folder (the main one and those in
+    libraryfolders.vdf) of *steam_root*, or of every Steam root found
+    (native, Flatpak, Snap), deduplicated. Empty without Steam."""
     if steam_root is not None:
         roots = [steam_root]
     else:
         roots = find_all_steam_roots()
         if not roots:
-            raise FileNotFoundError("Steam installation not found")
+            return []
 
     # Collect all steamapps folders across all roots (main + library folders).
     steamapps_dirs: List[Path] = []
@@ -2470,6 +2464,23 @@ def get_installed_games(steam_root=None) -> List[Dict]:
         seen_dirs.add(key)
         deduped.append(d)
     steamapps_dirs = deduped
+
+    return steamapps_dirs
+
+
+def get_installed_games(steam_root=None) -> List[Dict]:
+    """
+    Scan all Steam library folders for installed games.
+
+    If ``steam_root`` is None, every discovered Steam root (native, Flatpak,
+    Snap) is searched; duplicates by appid are dropped (first-seen wins).
+
+    Returns:
+        List of dicts with keys: appid (int), name (str), library_path (str)
+    """
+    steamapps_dirs = all_steamapps_dirs(steam_root)
+    if steam_root is None and not steamapps_dirs and not find_all_steam_roots():
+        raise FileNotFoundError("Steam installation not found")
 
     games = []
     seen = set()

@@ -157,6 +157,10 @@ Big Picture, right-click a slot in the desktop GUI, or add `@NAME` to a
 ## Troubleshooting
 
 - `janus-cli diagnose` shows how Janus sees your Steam install and runtimes.
+- Low on disk space: `janus-cli shader-cache` lists every game's shader caches
+  and how much clearing them frees; `--clear` deletes them (GUI: Settings,
+  Storage tab). Games rebuild them on their next start; running games and
+  games Steam is updating are left alone.
 - Turn on verbose logging (GUI setting, or `-v`). Each game copy then logs to
   `~/.local/share/janus/logs/<game>/`.
 - `JANUS_NO_HOOK=1` launches as usual but without the controller hook, to

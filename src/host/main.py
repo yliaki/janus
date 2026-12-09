@@ -589,6 +589,38 @@ def cmd_diagnose(args):
     diagnose_mod.run(args.appid)
 
 
+def cmd_shader_cache(args):
+    import shader_cache
+    from save_info import human_size
+    games = shader_cache.scan()
+    if args.appids:
+        games = [g for g in games if g.appid in set(args.appids)]
+    if not games:
+        print("No shader caches found.")
+        return
+    for g in games:
+        note = "  (in use, kept)" if g.running else ""
+        print(f"{human_size(g.size):>9}  {g.name} [{g.appid}]{note}")
+    print()
+    print(shader_cache.summary(games))
+    if not args.clear:
+        print("Run with --clear to delete them. Games rebuild their caches on "
+              "the next start (it may stutter at first).")
+        return
+    if not shader_cache.clearable_size(games):
+        return
+    if not args.yes:
+        try:
+            if input("Delete them? [y/N] ").strip().lower() not in ('y', 'yes'):
+                print("Nothing deleted.")
+                return
+        except EOFError:
+            print("Nothing deleted.")
+            return
+    freed = shader_cache.clear(games)
+    print(f"Freed {human_size(freed)}.")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='Janus Split Screen - Linux Gamepad Input Splitting Tool',
@@ -828,6 +860,18 @@ Examples:
     diag_parser.add_argument('appid', type=int, nargs='?',
                              help='Specific Steam appid to inspect (omit for overview)')
     diag_parser.set_defaults(func=cmd_diagnose)
+
+    # shader-cache command
+    sc_parser = subparsers.add_parser(
+        'shader-cache', help="List every game's shader caches and their size; "
+                             "--clear deletes them")
+    sc_parser.add_argument('--clear', action='store_true',
+                           help='Delete them (games rebuild them on their next start)')
+    sc_parser.add_argument('-y', '--yes', action='store_true',
+                           help="Don't ask before deleting")
+    sc_parser.add_argument('appids', type=int, nargs='*', metavar='APPID',
+                           help='Only these games (default: all)')
+    sc_parser.set_defaults(func=cmd_shader_cache)
 
     args = parser.parse_args()
 
