@@ -53,6 +53,26 @@ def render_size(w: int, h: int, render_scale: int = 100):
     return max(1, round(w * s)), max(1, round(h * s))
 
 
+def effective_render_scale(render_scale, tile_heights, script=None) -> int:
+    """*render_scale*, raised so every tile renders at least the handler's
+    Game.minRenderHeight pixels tall (games that won't make a smaller window:
+    Noita stays 360 px tall, and in a smaller gamescope it showed cropped
+    with black bars)."""
+    scale = max(10, min(100, int(render_scale)))
+    try:
+        min_h = int(script.get('minRenderHeight') or 0) if script is not None else 0
+    except (TypeError, ValueError):
+        min_h = 0
+    heights = [h for h in tile_heights if h]
+    if min_h and heights:
+        need = -(-min_h * 100 // min(heights))       # ceil
+        if need > scale:
+            print(f"[janus] Render scale {scale}% -> {min(100, need)}%: the game "
+                  f"needs at least {min_h} px of height", flush=True)
+            scale = min(100, need)
+    return scale
+
+
 def gamescope_size_args(w: int, h: int, render_scale: int = 100,
                         upscale_filter: str = 'linear',
                         sharpness: int = 2, nested=None) -> List[str]:
@@ -103,6 +123,7 @@ def launch_split_session(
         raise RuntimeError("steam-split (Path A) requires a KWin Wayland session")
     if script is not None and script.has('staggerSeconds'):
         stagger = float(script.get('staggerSeconds'))
+    render_scale = effective_render_scale(render_scale, [t.h for t in tiles], script)
     import perf
     rate = perf.gamescope_rate(fps_limit)
     if not tiles:

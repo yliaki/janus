@@ -41,6 +41,10 @@
 Game.appid = 881100;
 Game.minimumJanusVersion = "1.0.2";
 Game.name = "Noita";
+// Noita won't make its window less than 360 px tall: with a render scale
+// that made the gamescope smaller (40% of a 1920x540 tile = 768x216), its
+// 768x360 window was shown cropped, with black bars.
+Game.minRenderHeight = 405;      // 360 fits the window, but the title menu ran off the bottom
 Game.maxPlayers = 8;
 Game.exeName = "noita.exe";
 Game.isolation = "full";

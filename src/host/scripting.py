@@ -247,7 +247,8 @@ KNOWN_SHEET_FIELDS = {
     'unityUiScale', 'unityUiScaleGroups', 'unityUiScaleDisable', 'unityUiScaleIgnore',
     'bepinexPlugins',
     'unrealUiScale', 'unrealUiFit', 'sideBySideFirst',
-    'reflow', 'lateJoin', 'resizeGame', 'keyboardMouse', 'uiScaleDefault', 'unityRunInBackground',
+    'reflow', 'lateJoin', 'resizeGame', 'keyboardMouse', 'uiScaleDefault',
+    'minRenderHeight', 'unityRunInBackground',
     'hostPlayer', 'hostNote',
 }
 

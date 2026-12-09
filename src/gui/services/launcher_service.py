@@ -18,7 +18,7 @@ from focus_release import run_daemon as run_focus_release, release_soon
 import steam_input
 from pad_matcher import PadMatcher
 import wayland_session as ws
-from split_session import gamescope_size_args, render_size
+from split_session import gamescope_size_args, render_size, effective_render_scale
 from janus_procs import (JANUS_PROC_MARKER, janus_launched_pids, kill_janus_processes,
                          kill_instance_processes)
 import layouts
@@ -698,7 +698,9 @@ class LauncherService(QObject):
             kwin_keep_above=config.kwin_keep_above,
             kwin_accept_focus=config.kwin_accept_focus,
             kwin_disable_fsp=config.kwin_disable_fsp,
-            render_scale=config.render_scale,
+            render_scale=effective_render_scale(
+                config.render_scale,
+                [cfg.gamescope_height for cfg in config.instances], script),
             upscale_filter=config.upscale_filter,
             upscale_sharpness=config.upscale_sharpness,
             input_mode=mode,
