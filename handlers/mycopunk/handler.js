@@ -7,6 +7,12 @@
 // the H.U.B.; Start -> CREW tab (LT/RT) -> Quick Join / Join a Crew -> the
 // host's "<name>'s Ship" -> A, then pick character + weapons. Works with the
 // host's lobby left on Friends only (Goldberg instances are friends).
+// v2.0.4 (2026-12-09): the title screen has JOIN / HOST; Janus's plugin
+// (JanusMycoAutoJoin in plugin/JanusMycoModJoin.cs, option autoJoin, on)
+// makes every other instance join player 1's ship by itself: it finds the
+// lobby owned by player 1's Steam ID (JANUS_HOST_STEAMID) in Steam's lobby
+// list and calls the game's JoinFriendsWindow.JoinLobby. Validated: P1 HOST,
+// P2 at its title screen joined by itself, both in one H.U.B.
 // Saves: AppData/LocalLow/Pigeons at Play/Mycopunk/Profiles/default/
 // (PlayerData.saxon, not keyed by Steam ID) in each player's own prefix;
 // "importSave" copies the real prefix's once.
@@ -22,9 +28,9 @@ Game.appid = 3247750;
 Game.name = "Mycopunk";
 Game.maxPlayers = 4;
 Game.launchMessage =
-  "To play together: everyone picks a character and lands in the H.U.B. " +
-  "Then the joining players press Start, go to the CREW tab (LT), choose " +
-  "the host's ship under Join a Crew and press A.";
+  "To play together: player 1 chooses HOST. The others join player 1's " +
+  "ship by themselves a few seconds later (after the intro text, A), then " +
+  "everyone picks a character.";
 Game.isolation = "full";
 Game.borderless = false;
 Game.steamInputFilter = false;    // the game never calls ISteamInput
@@ -65,8 +71,20 @@ function seedSave(ctx) {
   Janus.log(`save ${src} -> ${dst}`);
 }
 
+Janus.addOption("autoJoin", {
+  label: "Join player 1's ship automatically",
+  description: "The other players' games join player 1's ship by themselves " +
+               "once they're past the title screen (Janus's plugin, through the " +
+               "game's own join). Off = join from the CREW tab.",
+  type: "bool", default: true});
+
 Game.play = function (ctx) {
   seedSave(ctx);
+  const host = (ctx.players || []).find(p => p.instance === 1);
+  if (ctx.options.autoJoin && ctx.instance > 1 && host && host.profile && host.profile.steamId) {
+    ctx.env.JANUS_MYCO_AUTOJOIN = "1";
+    ctx.env.JANUS_HOST_STEAMID = String(host.profile.steamId);
+  }
   if (ctx.width && ctx.height) {
     ctx.gameArgs.push("-screen-fullscreen", "0",
                       "-screen-width", String(ctx.width),

@@ -12,6 +12,7 @@ mcs -target:library -nostdlib -noconfig -optimize \
     -r:"$M/mscorlib.dll" -r:"$M/netstandard.dll" -r:"$M/System.dll" \
     -r:"$M/System.Core.dll" -r:"$M/UnityEngine.dll" \
     -r:"$M/UnityEngine.CoreModule.dll" -r:"$M/Assembly-CSharp.dll" \
+    -r:"$M/Facepunch.Steamworks.Win64.dll" \
     -r:$B/BepInEx.dll -r:$B/0Harmony.dll \
     JanusMycoModJoin.cs
 echo "built payload/JanusMycoModJoin.dll"
