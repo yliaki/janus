@@ -468,7 +468,6 @@ class Backend(QObject):
         self._input_sheet: dict = {}       # the handler sheet (Game.janusInput / steamInput)
         self._input_mode = ''               # SessionConfig.input_mode
         self._nintendo_models: set = set()  # connected (vid, pid): option rows
-        self._conflicts_shown: set = set()   # appids warned about two handlers
         self._isolation = 'secondary'
         self._running = False
         self._last_start_focus = 0.0
@@ -590,10 +589,11 @@ class Backend(QObject):
             self._art['heroBlur'] = self._art['heroBlur'] or self._art['hero']
         cfg = self._load_config()
         self._layout_memory = dict(cfg.bigpicture.get('layouts', {}))
-        # Two handlers for one game: say which one is used, once per game.
+        # Two handlers for one game: say which one is used, every time the
+        # game is picked (once per session left players wondering which
+        # handler a second visit used).
         conflict = scripting.handler_conflict(appid)
-        if conflict and appid not in self._conflicts_shown:
-            self._conflicts_shown.add(appid)
+        if conflict:
             self._show_message('warning', conflict, lambda: None)
         self._option_specs, sheet = [], {}
         self._setup_script, self._owner = None, None
