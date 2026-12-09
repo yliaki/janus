@@ -419,3 +419,5 @@ Get any of these from the hub to read them (`janus-cli hub get <appid>` → `~/.
 | Exe patches per tile (resolution, letterbox), mod launcher via `buildCommand`, DLC config | `elden-ring/` |
 | Local stand-ins for an online service + broker via `Janus.spawn`, update detection | `no-mans-sky/` |
 | View size mod (magic numbers), co-op mod setup | `noita/` |
+| BepInEx plugin answering a start screen (Harmony postfix on its `Start`) | `lethal-company/` |
+| Auto-join without `+connect_lobby`: plugin finds the lobby owned by player 1's Steam ID (`ctx.players`) and calls the game's own join | `mycopunk/` |
