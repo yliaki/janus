@@ -110,7 +110,7 @@ Janus.addOption("importSave", {
                "your real saves are never written. A coop world can start " +
                "from one of these slots (Host a world → New world). " +
                "\"none\" = fresh start.",
-  type: "choice", choices: ["all", "first", "none"], default: "first"});
+  type: "choice", choices: ["all", "first", "none"], default: "none"});
 
 const modsDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/mods/${ctx.appid}`;
 

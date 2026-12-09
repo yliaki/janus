@@ -95,7 +95,7 @@ Janus.addOption("importSave", {
                "profile the first time it plays, as its Seamless Co-op save: " +
                "\"first\" = only the Steam account's player, \"all\" = every " +
                "profile, \"none\" = fresh start. Your real save is never written.",
-  type: "choice", choices: ["first", "all", "none"], default: "first"});
+  type: "choice", choices: ["first", "all", "none"], default: "none"});
 
 const modsDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/mods/${ctx.appid}`;
 

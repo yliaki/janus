@@ -51,7 +51,7 @@ Janus.addOption("importSave", {
                "profile the first time it plays: \"all\" = every profile, " +
                "\"first\" = only the Steam account's player. It is a copy: " +
                "your real save is never written. \"none\" = fresh start.",
-  type: "choice", choices: ["all", "first", "none"], default: "first"});
+  type: "choice", choices: ["all", "first", "none"], default: "none"});
 
 const SAVE_REL = "drive_c/users/steamuser/AppData/LocalLow/Pigeons at Play/Mycopunk/Profiles";
 

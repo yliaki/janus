@@ -246,7 +246,8 @@ Goldberg variants:
   is only the session role (host, music, ports). Key saves by profile, never by instance.
 - `isolation: "full"` gives each profile its own prefix/home; `none` + `Game.profileSaves`
   when the handler keeps per-profile saves itself (Terraria, Factorio).
-- Import the real save once, as a **copy** (option `importSave`, all/first/none): DRG
+- Import the real save once, as a **copy** (option `importSave`, all/first/none,
+  **default `none`**: players start fresh unless they ask for their save): DRG
   (`<steamid>_Player.sav`), Gunfire Reborn (Steam Cloud `remote/` → `GSE Saves/<appid>/remote`).
 - Settings that must differ per tile go in `play()`: resolution, windowed/borderless, pause
   and **mute on focus loss off** (Borderlands 2 `bPauseOnLossOfFocus`/`bMuteAudioWhenNotInFocus`),

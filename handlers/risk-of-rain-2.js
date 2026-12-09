@@ -45,7 +45,7 @@ Janus.addOption("importSave", {
                "\"all\" = every profile, \"first\" = only the Steam account's " +
                "player. It is a copy: your real save is never written. " +
                "\"none\" = fresh start.",
-  type: "choice", choices: ["all", "first", "none"], default: "all"});
+  type: "choice", choices: ["all", "first", "none"], default: "none"});
 Janus.addOption("unlockAllDlc", {
   label: "Unlock all DLC (Goldberg)",
   description: "Have the emulator report the expansions (Survivors of the " +

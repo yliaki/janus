@@ -69,7 +69,7 @@ Janus.addOption("importSave", {
                "profile, \"first\" = only the Steam account's player. It is a " +
                "copy: progress made in Janus stays in Janus and your real save " +
                "is never written. \"none\" = fresh level-1 dwarves.",
-  type: "choice", choices: ["all", "first", "none"], default: "all"});
+  type: "choice", choices: ["all", "first", "none"], default: "none"});
 Janus.addOption("importConfig", {
   label: "Copy my settings (graphics, keybinds) on first start",
   type: "bool", default: true});

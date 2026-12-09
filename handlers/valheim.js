@@ -47,7 +47,7 @@ Janus.addOption("importSave", {
                "player's profile the first time it plays: \"all\" = every " +
                "profile, \"first\" = only the Steam account's player. It is " +
                "a copy: your real saves are never written. \"none\" = fresh.",
-  type: "choice", choices: ["all", "first", "none"], default: "first"});
+  type: "choice", choices: ["all", "first", "none"], default: "none"});
 
 const DATA = ".config/unity3d/IronGate/Valheim";
 
