@@ -185,7 +185,7 @@ EXPORT PartyError PartySerializeNetworkDescriptor(const PARTY_NETWORK_DESCRIPTOR
     return OK;
 }
 EXPORT PartyError PartyDeserializeNetworkDescriptor(const char* s, PARTY_NETWORK_DESCRIPTOR* d) {
-    if (!s || strncmp(s, DESC_PREFIX, strlen(DESC_PREFIX))) { jlog("PartyDeserializeNetworkDescriptor: not ours: %.60s", s ? s : "-"); return ERR; }
+    if (!s || strncmp(s, DESC_PREFIX, strlen(DESC_PREFIX))) { jlog("PROBLEM: PartyDeserializeNetworkDescriptor: not ours: %.60s", s ? s : "-"); return ERR; }
     memset(d, 0, sizeof *d);
     snprintf(d->networkIdentifier, sizeof d->networkIdentifier, "%s", s + strlen(DESC_PREFIX));
     snprintf(d->regionName, sizeof d->regionName, "janus");
@@ -493,7 +493,7 @@ static void process(qitem* q) {
         PARTY_NETWORK* n = p->n;
         SC_Connect* s = sc_new(SC_CONNECT_TO_NETWORK_COMPLETED, sizeof *s);
         s->r = ok ? R_SUCCEEDED : R_NETWORK_NO_LONGER_EXISTS; s->desc = n->desc; s->async = p->async; s->n = n;
-        jlog("ConnectToNetworkCompleted %s ok=%u dev=%u", n->desc.networkIdentifier, ok, mydev);
+        jlog("%sConnectToNetworkCompleted %s ok=%u dev=%u", ok ? "" : "PROBLEM: ", n->desc.networkIdentifier, ok, mydev);
         if (ok) {
             n->connected = true; n->mydev = mydev;
             local_device.id = mydev;

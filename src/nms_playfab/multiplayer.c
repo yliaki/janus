@@ -345,7 +345,7 @@ static void handle_result(rbuf* r) {
         SC_CreateAndJoin* s = b_alloc(&lb_batch, sizeof *s);
         s->type = CreateAndJoinLobbyCompleted; s->result = hr; s->asyncContext = p->ctx; s->lobby = l;
         emit(s);
-        jlog("CreateAndJoinLobbyCompleted hr=%08lx id=%s", hr, l->cur ? l->cur->id : "-");
+        jlog("%sCreateAndJoinLobbyCompleted hr=%08lx id=%s", FAILED(hr) ? "PROBLEM: " : "", hr, l->cur ? l->cur->id : "-");
         if (SUCCEEDED(hr) && l->cur) { l->joined = true; emit_members_added(l); }
         else emit_gone(l, 2);
         break;
@@ -355,7 +355,7 @@ static void handle_result(rbuf* r) {
         SC_Join* s = b_alloc(&lb_batch, sizeof *s);
         s->type = p->kind == P_ARRANGED ? JoinArrangedLobbyCompleted : JoinLobbyCompleted; s->result = hr; s->newMember = b_key(&lb_batch, p->who); s->asyncContext = p->ctx; s->lobby = l;
         emit(s);
-        jlog("JoinLobbyCompleted hr=%08lx id=%s", hr, l->cur ? l->cur->id : "-");
+        jlog("%sJoinLobbyCompleted hr=%08lx id=%s", FAILED(hr) ? "PROBLEM: " : "", hr, l->cur ? l->cur->id : "-");
         if (SUCCEEDED(hr) && l->cur) { l->joined = true; emit_members_added(l); }
         else emit_gone(l, 2);
         break;
@@ -590,7 +590,7 @@ EXPORT HRESULT PFMultiplayerCreateMatchmakingTicket(void* h, uint32_t n, const P
 }
 EXPORT HRESULT PFMultiplayerJoinMatchmakingTicketFromId(void* h, uint32_t n, const PFEntityKey* users, const char* const* attrs, const char* id, const char* q, void* ctx, PFMatchmakingTicket** out) {
     (void)h; (void)n; (void)users; (void)attrs; (void)q;
-    jlog("PFMultiplayerJoinMatchmakingTicketFromId %s: not supported (fails)", id ? id : "-");
+    jlog("PROBLEM: PFMultiplayerJoinMatchmakingTicketFromId %s: not supported (fails)", id ? id : "-");
     PFMatchmakingTicket* t = new_ticket(ctx);
     t->status = 6;
     mq_push(0xFFF0, (uint8_t*)&t, sizeof t);

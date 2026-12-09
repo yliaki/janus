@@ -1,4 +1,5 @@
 #include "common.h"
+#define JANUS_PF_VERSION "1 (tested with NMS build 27085133, PlayFab C SDK 2410, Party 1.10.2411, Multiplayer 1.9.2603)"
 
 // ---- logging -------------------------------------------------------------
 static CRITICAL_SECTION log_cs;
@@ -10,6 +11,7 @@ static BOOL CALLBACK log_init(PINIT_ONCE o, PVOID p, PVOID* c) {
     char path[MAX_PATH];
     DWORD n = GetEnvironmentVariableA("JANUS_PF_LOG", path, sizeof path);
     if (n > 0 && n < sizeof path) log_f = fopen(path, "a");
+    if (log_f) fprintf(log_f, "Janus PlayFab stand-ins " JANUS_PF_VERSION "\n");
     return TRUE;
 }
 void jlog(const char* fmt, ...) {

@@ -36,6 +36,13 @@
 // Steam install is never written. Written before each launch: borderless
 // window at the tile size, Multiplayer on (coop) or off.
 // Saves: AppData/Roaming/HelloGames/NMS/st_<steamid> in the profile's prefix.
+// Game updates: before each session, payload/janus_pf_check.py compares
+// NMS.exe's PlayFab imports with the stand-ins' exports (a missing one =
+// the game can't start with them: multiplayer off for the session, with a
+// warning) and hashes the game's own PlayFab DLLs against TESTED (changed =
+// a one-time "untested version" warning). After a session where someone
+// joined but no two games ever connected, onStop says so. Each warning
+// tells how to report it and how to get the tested build back.
 // Debugging: each instance logs its PlayFab calls to drive_c/janus_pf.log in
 // its prefix; the broker logs to the session log.
 //
@@ -107,6 +114,81 @@ Janus.addOption("coop", {
                "PC (JOIN FRIENDS). Off = each player alone, offline.",
   type: "bool", default: true});
 
+// ---- Will the stand-ins work with this build? ---------------------------------
+// The build they were tested with: Steam build 27085133 (depot 275851,
+// manifest 8865570872533031603), whose PlayFab DLLs hash to TESTED.
+const TESTED_BUILD = "27085133";
+const TESTED_MANIFEST = "8865570872533031603";
+const TESTED = {
+  "PlayFabCore.Win32.dll": "18cec704cef0ff0c253d0936e6916220d56e64c991b49e6c40a2d9fa0add8281",
+  "PlayFabServices.Win32.dll": "6d1af11359689cf4087d124533acaa0c5b783f4d450b6aeaba83e69c4e036a54",
+  "PlayFabMultiplayerWin.dll": "d83bc8af2511f4c0c312be1cb1939c83f1c96e5101be1e0c2c93f76de6e9a7d8",
+  "PartyWin.dll": "037cafb5b3682a4eab8d55a72ed79bbe8d2a73eac524ad65377217ac67b9f222",
+};
+const HUB = "janus-split-screen.org (No Man's Sky handler page)";
+const DOWNGRADE =
+  "To play the version this was tested with: open the Steam console " +
+  "(steam://open/console in a browser or the Run dialog), enter\n" +
+  `    download_depot 275850 275851 ${TESTED_MANIFEST}\n` +
+  "and when it's done, copy the downloaded files over the game's folder " +
+  "(and set the game to update only when you launch it). Or turn the " +
+  "\"Multiplayer between the players\" option off to play alone.";
+const modsDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/mods/${ctx.appid}`;
+let coopOk = null;          // per session: null = not checked yet
+let pfLogs = [];
+
+function steamBuild(ctx) {
+  const acf = `${ctx.installDir}/../../appmanifest_${ctx.appid}.acf`;
+  if (!Janus.exists(acf)) return null;
+  const m = Janus.readFile(acf).match(/"buildid"\s+"(\d+)"/);
+  return m ? m[1] : null;
+}
+
+// Once per session: false = the stand-ins can't load with this build.
+function checkCoop(ctx, payload) {
+  if (coopOk !== null) return coopOk;
+  coopOk = true;
+  const r = Janus.run(["python3", "-I", `${payload}/janus_pf_check.py`, `${ctx.installDir}/Binaries`, `${payload}/playfab`], {timeout: 60});
+  let res = null;
+  try { res = JSON.parse(r.stdout); } catch (e) { res = {error: (r.stderr || r.stdout || "no output").trim().slice(0, 300)}; }
+  if (res.error) {
+    Janus.warn(`No Man's Sky: couldn't check this game version against Janus's multiplayer stand-ins (${res.error}). Trying anyway.`);
+    return coopOk;
+  }
+  const build = steamBuild(ctx);
+  const missing = Object.entries(res.missing || {});
+  if (missing.length) {
+    coopOk = false;
+    Janus.warn(
+      "No Man's Sky was updated in a way Janus's multiplayer can't handle yet: " +
+      "the game now uses PlayFab functions the stand-ins don't have (" +
+      missing.map(([d, f]) => `${d}: ${f.slice(0, 4).join(", ")}${f.length > 4 ? "…" : ""}`).join("; ") +
+      `). Game build ${build || "?"}; tested with ${TESTED_BUILD}.\n\n` +
+      "This session runs WITHOUT multiplayer (each player alone).\n\n" +
+      `Please report it on ${HUB}.\n\n` + DOWNGRADE);
+    return coopOk;
+  }
+  const changed = Object.keys(TESTED).filter(d => res.hashes && res.hashes[d] && res.hashes[d] !== TESTED[d]);
+  if (changed.length) {
+    // Warn once per new set of DLLs (it may well still work).
+    const key = changed.map(d => res.hashes[d].slice(0, 8)).join("-");
+    const mark = `${modsDir(ctx)}/nms-untested-${key}`;
+    if (!Janus.exists(mark)) {
+      Janus.warn(
+        "No Man's Sky was updated since Janus's multiplayer was tested " +
+        `(game build ${build || "?"}, tested with ${TESTED_BUILD}; changed: ${changed.join(", ")}). ` +
+        "It will probably still work, so give JOIN FRIENDS a try.\n\n" +
+        "If the players can't join each other (the host's session doesn't " +
+        "appear, or a joiner never arrives in the host's system), please " +
+        `report it on ${HUB}, mentioning the game build.\n\n` + DOWNGRADE +
+        "\n\n(This message is shown once for this game version.)");
+      Janus.mkdir(modsDir(ctx));
+      Janus.writeFile(mark, `build ${build}\n${JSON.stringify(res.hashes)}\n`);
+    }
+  }
+  return coopOk;
+}
+
 Game.onMirrorReady = function (ctx) {
   if (!ctx.winePrefix) Janus.error("No Man's Sky: no Wine prefix (expected a Proton launch).");
   const dst = `${ctx.winePrefix}/${SETTINGS_REL}`;
@@ -121,10 +203,11 @@ Game.onMirrorReady = function (ctx) {
   const tmp = `${ctx.gameDir}/janus_payload`;
   if (Janus.exists(tmp)) Janus.remove(tmp);
   Janus.deployPayload(tmp);
+  const coop = ctx.options.coop && checkCoop(ctx, tmp);
   for (const f of PF_DLLS) {
     const d = `${ctx.gameDir}/Binaries/${f}`;
     if (Janus.exists(d)) Janus.remove(d);
-    if (ctx.options.coop) Janus.copy(`${tmp}/playfab/${f}`, d);
+    if (coop) Janus.copy(`${tmp}/playfab/${f}`, d);
     else Janus.symlink(`${ctx.installDir}/Binaries/${f}`, d);
   }
 };
@@ -145,11 +228,13 @@ Game.play = function (ctx) {
     setProps(`${dir}/TKGRAPHICSSETTINGS.MXML`, {
       FullScreen: "false", Borderless: "true",
       ResolutionWidth: ctx.width, ResolutionHeight: ctx.height});
-  setProps(`${dir}/GCUSERSETTINGSDATA.MXML`, {Multiplayer: ctx.options.coop ? "true" : "false"});
-  if (ctx.options.coop) {
+  const coop = ctx.options.coop && coopOk !== false;
+  setProps(`${dir}/GCUSERSETTINGSDATA.MXML`, {Multiplayer: coop ? "true" : "false"});
+  if (coop) {
     const log = `${ctx.winePrefix}/drive_c/janus_pf.log`;
     if (Janus.exists(log)) Janus.remove(log);       // one session's worth
     ctx.env.JANUS_PF_LOG = `Z:${log}`;
+    pfLogs.push(log);
     if (!brokerPid) {
       PF_PORT = 47000 + Math.floor(Math.random() * 2000);
       brokerPid = Janus.spawn(["python3", `${ctx.gameDir}/janus_payload/janus_pf_broker.py`, "--port", String(PF_PORT)], {});
@@ -159,7 +244,29 @@ Game.play = function (ctx) {
   }
 };
 
-Game.onStop = function () { brokerPid = null; };
+// After the session: did a join go wrong? A joiner (JoinLobby) whose game
+// never saw another player's Party endpoint, or a PROBLEM the stand-ins
+// logged, while 2+ players were in. Likely a game update changed how
+// sessions are made: say so, with what to do.
+Game.onStop = function () {
+  const logs = pfLogs.filter(l => Janus.exists(l));
+  let joined = false, met = false;
+  const problems = [];
+  for (const l of logs) {
+    const t = Janus.readFile(l);
+    if (/PFMultiplayerJoinLobby|PFMultiplayerJoinArrangedLobby/.test(t)) joined = true;
+    if (/remote endpoint \d+/.test(t)) met = true;
+    for (const m of t.match(/PROBLEM: [^\n]*/g) || []) problems.push(m.replace(/^PROBLEM: /, "").slice(0, 160));
+  }
+  if (logs.length >= 2 && joined && (!met || problems.length > 3))
+    Janus.warn(
+      "No Man's Sky: a player tried to join another this session, but " +
+      (met ? `the stand-ins logged problems (${problems.slice(0, 3).join("; ")}).`
+           : "the games never connected to each other.") +
+      "\n\nIf that happened again after a game update, please report it on " +
+      `${HUB}. Logs: ${logs.join(", ")}.\n\n` + DOWNGRADE);
+  brokerPid = null; coopOk = null; pfLogs = [];
+};
 
 // Profile menus: whether this profile has a save (st_<steamid>/save*.hg).
 Game.profileInfo = function (ctx) {
