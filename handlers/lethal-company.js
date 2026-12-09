@@ -9,6 +9,7 @@ Game.appid = 1966720;
 Game.name = "Lethal Company";
 Game.maxPlayers = 4;
 Game.launchMessage =
+  "At the start screen everyone picks ONLINE (not LAN).\n\n" +
   "To play together: one player hosts a game, then chooses \"Invite " +
   "friends\" in the menu; the others join automatically.";
 Game.isolation = "full";

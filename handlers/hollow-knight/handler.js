@@ -63,7 +63,9 @@ Game.launchMessage =
   "Multiplayer comes from the HKMultiplayer mod.\n\n" +
   "Host: Multiplayer → Host a world → New world → Create and host.\n" +
   "Everyone else, at the main menu: Multiplayer → Join a world → " +
-  "\"Join <host's name>\".";
+  "\"Join <host's name>\".\n" +
+  "Or, once in the world, the host pauses → Multiplayer → Invite Steam " +
+  "friends: the others join by themselves.";
 
 const MOD = {
   version: "0.52.2",
