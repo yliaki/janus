@@ -12,6 +12,7 @@ Game.launchMessage =
   "automatically.";
 Game.launchCommand = "./jre/bin/java -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:+ExplicitGCInvokesConcurrent -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Xms512m -Xmx4G -jar Necesse.jar";
 Game.isolation = "full";
+Game.oskEnabled = true;            // L3+R3: character and world names
 Game.borderless = false;
 Game.goldberg = true;
 Game.goldbergNoOverlay = false;   // overlay ON (gbe_fork experimental UI)
