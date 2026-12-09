@@ -9,7 +9,6 @@ Game.appid = 1966720;
 Game.name = "Lethal Company";
 Game.maxPlayers = 4;
 Game.launchMessage =
-  "At the start screen everyone picks ONLINE (not LAN).\n\n" +
   "To play together: one player hosts a game, then chooses \"Invite " +
   "friends\" in the menu; the others join automatically.";
 Game.isolation = "full";
@@ -18,10 +17,22 @@ Game.goldberg = true;
 Game.goldbergDisableLan = false;  // invites need LAN discovery (see caveat above)
 Game.goldbergInvites = true;      // in-game invite joins running instances (validated)
 Game.oskEnabled = true;
+// Janus's plugin (plugin/JanusLcOnline.cs, Harmony on PreInitSceneScript
+// .Start): the ONLINE/LAN screen of every start (and a profile's first-start
+// setup panels) is answered ONLINE by itself, and the version news panel is
+// closed. Validated 2026-12-09: a fresh profile starts at the main menu.
+// Option "launchMode".
+Game.bepinexPlugins = ["JanusLcOnline.dll"];
+Janus.addOption("launchMode", {
+  label: "Start screen (Online / LAN)",
+  description: "\"online\" = skip the start screen and play online (how the " +
+               "players join each other here); \"ask\" = show it.",
+  type: "choice", choices: ["online", "ask"], default: "online"});
 Game.unityUiScale = true;         // "UI scale" option (BepInEx, NOTES.md)
 Game.resizeGame = "unity";        // re-flow: the plugin resizes it to its new tile
 
 Game.play = function (ctx) {
+  ctx.env.JANUS_LC_LAUNCH = ctx.options.launchMode || "online";
   if (ctx.width && ctx.height) {
     ctx.gameArgs.push("-screen-fullscreen", "0",
                       "-screen-width", String(ctx.width),
