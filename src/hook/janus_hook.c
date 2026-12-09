@@ -3697,7 +3697,8 @@ static void install_steam_filter(void* iface, const char* version) {
 // shadow vtables: ISteamClient::GetISteamUser (slot 5) -> on the returned
 // ISteamUser, GetSteamID (slot 2) returns the override. Both slots are stable
 // across SteamClient017..023 / SteamUser019..023. CSteamID is trivially
-// copyable and 8 bytes, so the SysV ABI returns it in RAX.
+// copyable and 8 bytes: RAX on x86_64, a hidden pointer on i386 (see
+// thunk_GetSteamID).
 typedef void* (*CreateInterface_fn)(const char*, int*);
 static CreateInterface_fn real_steamclient_CreateInterface;
 static unsigned long long g_steamid_override;   // 0 = off
@@ -3722,9 +3723,15 @@ static struct { void** real_vt; void* shadow[SID_SLOTS]; void* orig; }
     sid_client_vt[SID_MAX_VT], sid_user_vt[SID_MAX_VT];
 static pthread_mutex_t sid_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static unsigned long long thunk_GetSteamID(void* self) {
+// Returned as an 8-byte struct, like the real CSteamID: on x86_64 that is
+// RAX either way, but on i386 a class is returned through a hidden pointer
+// the callee pops (ret $4). Returning a bare unsigned long long there (EDX:
+// EAX) corrupted 32-bit games' stacks (Left 4 Dead 2 crashed at start).
+typedef struct { unsigned long long v; } sid_ret_t;
+static sid_ret_t thunk_GetSteamID(void* self) {
     (void)self;
-    return g_steamid_override;
+    sid_ret_t r = { g_steamid_override };
+    return r;
 }
 
 // Point obj's vptr at a shadow copy of its vtable with `slot` replaced.
