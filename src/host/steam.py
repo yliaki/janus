@@ -879,6 +879,32 @@ def _copy_skeleton(source: Path, dest: Path):
             dest_item.mkdir(parents=True, exist_ok=True)
 
 
+def _repair_prefix_links(source: Path, dest: Path) -> int:
+    """Re-point a smart prefix's drive_c symlinks that no longer resolve.
+
+    A smart prefix links windows/, Program Files/... into the game's own
+    compatdata. When the game is reinstalled into another Steam library, that
+    compatdata moves and every link dangles: Proton then fails setting up the
+    prefix (FileNotFoundError on drive_c/vrclient/bin, 2026-12-09). Each
+    dangling link is pointed at the same item in *source* (the current
+    compatdata), or removed when that has no such item. Returns how many
+    links were fixed."""
+    drive_c = dest / 'pfx' / 'drive_c'
+    src_drive_c = source / 'pfx' / 'drive_c'
+    fixed = 0
+    if not drive_c.is_dir():
+        return 0
+    for item in drive_c.iterdir():
+        if not item.is_symlink() or item.exists():
+            continue
+        item.unlink()
+        target = src_drive_c / item.name
+        if target.exists():
+            item.symlink_to(target.resolve())
+        fixed += 1
+    return fixed
+
+
 def _isolate_proton_prefix(source: Path, dest: Path, copy_userdata: bool = False):
     """
     Create a smart isolated copy of a Proton Wine prefix.
@@ -1703,6 +1729,11 @@ def build_environment(
                 if copy_prefix and has_symlinks:
                     print(f"[janus] Existing prefix is smart-mode but --copy-prefix requested; rebuilding...", flush=True)
                     shutil.rmtree(instance_compat)
+                elif has_symlinks or (instance_compat / 'pfx' / 'drive_c').is_dir():
+                    n = _repair_prefix_links(game.compat_data_path, instance_compat)
+                    if n:
+                        print(f"[janus] Wine prefix of {profile.name}: re-linked {n} item(s) "
+                              f"to {game.compat_data_path} (the game moved to another library)", flush=True)
 
             if not instance_compat.exists():
                 if copy_prefix:
