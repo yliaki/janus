@@ -45,7 +45,8 @@ Game.mirrorCopyInstead = ["TheForest_Data/globalgamemanagers"];
 Game.launchMessage =
   "Only player 1's game starts at first. Player 1: Multiplayer > Host Game " +
   "> New Game (or Continue) > difficulty > Create Lobby. The other games " +
-  "then start and join that lobby by themselves; when everyone is listed, " +
+  "then start and ask \"You have been invited to lobby\": pick New (or " +
+  "Continue for a saved game). When everyone is listed, " +
   "player 1 presses Start Game.\n\n" +
   "(Without auto-join: player 1 clicks \"Invite friends\" in the lobby " +
   "with the mouse.)";
