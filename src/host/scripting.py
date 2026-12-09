@@ -247,7 +247,7 @@ KNOWN_SHEET_FIELDS = {
     'unityUiScale', 'unityUiScaleGroups', 'unityUiScaleDisable', 'unityUiScaleIgnore',
     'bepinexPlugins',
     'unrealUiScale', 'unrealUiFit', 'sideBySideFirst',
-    'reflow', 'lateJoin', 'resizeGame', 'keyboardMouse', 'unityRunInBackground',
+    'reflow', 'lateJoin', 'resizeGame', 'keyboardMouse', 'uiScaleDefault', 'unityRunInBackground',
     'hostPlayer', 'hostNote',
 }
 
@@ -485,6 +485,11 @@ class HandlerScript:
                                        if self.sheet.get('unityUiScale')
                                        else unreal.option_spec(
                                            bool(self.sheet.get('unrealUiFit'))))
+            # Game.uiScaleDefault: the handler's default for that option (a
+            # game whose menus already fill the screen: "1.0").
+            d = self.sheet.get('uiScaleDefault')
+            if d is not None and str(d) in self._option_specs[key].get('choices', []):
+                self._option_specs[key]['default'] = str(d)
             if self.sheet.get('unrealUiScale') and unreal.BY_HEIGHT_OPTION not in self._option_specs:
                 self._option_order.insert(self._option_order.index(key), unreal.BY_HEIGHT_OPTION)
                 self._option_specs[unreal.BY_HEIGHT_OPTION] = unreal.by_height_option_spec()
