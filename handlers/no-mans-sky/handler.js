@@ -1,14 +1,26 @@
 // No Man's Sky — Windows build under Proton (NMS.exe is SteamStub-wrapped:
-// steamStubExes). Split screen with each player in their OWN universe,
-// offline: there is no shared world.
+// steamStubExes). Real multiplayer between the instances on the CURRENT
+// build: Janus replaces the game's online services with local stand-ins.
 //
-// Why no co-op: NMS's multiplayer is Hello Games' PlayFab backend, logged in
-// with a real Steam session ticket per player. Goldberg's (fake) ticket
-// can't log in, and several copies on one real Steam account can't join
-// each other. Each player would need their own Steam account that owns the
-// game (on separate PCs or Steam clients), which Janus can't provide.
-// (2026-12-08; the Nucleus Co-op handler only worked with a 2019 build that
-// still used Steam's own networking.)
+// How: since the 2020 crossplay update NMS's multiplayer is Microsoft
+// PlayFab (login, Lobby + Matchmaking, Party for the game traffic), logged
+// in with a real Steam ticket. The four PlayFab DLLs in Binaries/ are
+// swapped, in each instance's mirror only, for Janus's own
+// (src/nms_playfab, payload/playfab): login always succeeds as the
+// instance's Goldberg Steam account; lobbies, matchmaking and Party
+// networks live in a small broker this handler starts for the session
+// (payload/janus_pf_broker.py, Janus.spawn, 127.0.0.1:<random port>), which
+// also relays the game packets between the instances. Nothing reaches
+// Hello Games or Microsoft (their server notice says "Connecting" forever:
+// no online discoveries, bases from others, community events or text/voice
+// chat between the players).
+//
+// Joining is NMS's own: the host plays; everyone else picks JOIN FRIENDS on
+// the title screen, the host's session, then a save (or a new game). The
+// joiner arrives at its own position in the host's system; players at the
+// same place are put in one session by the broker's matchmaking (NMS's
+// "Ambient" queues, matched by universe address, version and game mode).
+// Only saves of the host's game mode can join.
 //
 // Input: NMS reads controllers only through Steam Input (it waits for
 // SteamInputDeviceConnected_t; gbe_fork lacks it, and the pad did nothing
@@ -19,17 +31,19 @@
 //
 // Settings: NMS keeps them in Binaries/SETTINGS of the install (it wrote
 // there through the mirror's symlink on the first try). The mirror's
-// Binaries/SETTINGS is now a link to a folder in the profile's own prefix,
+// Binaries/SETTINGS is a link to a folder in the profile's own prefix,
 // seeded from the install's (HDR/), so settings persist per player and the
 // Steam install is never written. Written before each launch: borderless
-// window at the tile size, Multiplayer off (no PlayFab login attempts).
+// window at the tile size, Multiplayer on (coop) or off.
 // Saves: AppData/Roaming/HelloGames/NMS/st_<steamid> in the profile's prefix.
+// Debugging: each instance logs its PlayFab calls to drive_c/janus_pf.log in
+// its prefix; the broker logs to the session log.
 //
-// Validated 2026-12-08 (Big Picture, 2 x 1920x540, fake pads): both games at
-// the title, each pad moved only its own cursor (libei, cursor drawn),
-// holding RT on PLAY opened the game mode screen; settings landed in each
-// profile's prefix, the install's Binaries/SETTINGS stayed as it was. Not
-// validated: in-game key mapping beyond the menus.
+// Validated 2026-12-09 (2 x 1920x540, CLI session, libei test input): P1
+// loaded a Creative save, P2 joined through JOIN FRIENDS with its own save;
+// "Player 3 has entered the system", each sees the other's ship land and
+// on-foot marker move live. Not validated: 3-4 players, long sessions,
+// in-game key mapping beyond menus and walking.
 Game.appid = 275850;
 Game.minimumJanusVersion = "1.0.2";
 Game.name = "No Man's Sky";
@@ -46,8 +60,10 @@ Game.janusInput = true;
 Game.steamInput = false;           // the pad -> keyboard/mouse needs Janus input
 Game.staggerSeconds = 8;
 Game.launchMessage =
-  "Each player plays their own No Man's Sky (own universe and save): its " +
-  "online multiplayer can't work with several copies on one PC.\n\n" +
+  "Playing together: the host loads a game; then everyone else picks JOIN " +
+  "FRIENDS on the title screen, the host's session, and a save of the same " +
+  "game mode (or New Game). Joiners arrive in the host's star system and " +
+  "can fly to the host. (Online features beyond this PC are off.)\n\n" +
   "Controls (No Man's Sky only takes keyboard and mouse here, so the " +
   "controller is turned into them): left stick walk, right stick look and " +
   "move the cursor, RT fire / click (hold on menu items), LT aim, A jetpack, " +
@@ -79,6 +95,17 @@ Game.keyboardMouse = {
 };
 
 const SETTINGS_REL = "drive_c/janus_nms_settings";
+// One port per session (a leftover broker of a crashed session keeps its own).
+let PF_PORT = 0;
+let brokerPid = null;
+const PF_DLLS = ["PlayFabCore.Win32.dll", "PlayFabServices.Win32.dll", "PlayFabMultiplayerWin.dll", "PartyWin.dll"];
+
+Janus.addOption("coop", {
+  label: "Multiplayer between the players",
+  description: "Replace the game's online services (PlayFab) with Janus's " +
+               "local stand-ins so the players can join each other on this " +
+               "PC (JOIN FRIENDS). Off = each player alone, offline.",
+  type: "bool", default: true});
 
 Game.onMirrorReady = function (ctx) {
   if (!ctx.winePrefix) Janus.error("No Man's Sky: no Wine prefix (expected a Proton launch).");
@@ -90,6 +117,16 @@ Game.onMirrorReady = function (ctx) {
   }
   if (Janus.exists(`${ctx.gameDir}/Binaries/SETTINGS`)) Janus.remove(`${ctx.gameDir}/Binaries/SETTINGS`);
   Janus.symlink(dst, `${ctx.gameDir}/Binaries/SETTINGS`);
+  // PlayFab: Janus's local stand-ins (coop) or the game's own (links).
+  const tmp = `${ctx.gameDir}/janus_payload`;
+  if (Janus.exists(tmp)) Janus.remove(tmp);
+  Janus.deployPayload(tmp);
+  for (const f of PF_DLLS) {
+    const d = `${ctx.gameDir}/Binaries/${f}`;
+    if (Janus.exists(d)) Janus.remove(d);
+    if (ctx.options.coop) Janus.copy(`${tmp}/playfab/${f}`, d);
+    else Janus.symlink(`${ctx.installDir}/Binaries/${f}`, d);
+  }
 };
 
 // Set <Property name="K" value="..."/> values in an MXML settings file (the
@@ -108,8 +145,21 @@ Game.play = function (ctx) {
     setProps(`${dir}/TKGRAPHICSSETTINGS.MXML`, {
       FullScreen: "false", Borderless: "true",
       ResolutionWidth: ctx.width, ResolutionHeight: ctx.height});
-  setProps(`${dir}/GCUSERSETTINGSDATA.MXML`, {Multiplayer: "false"});
+  setProps(`${dir}/GCUSERSETTINGSDATA.MXML`, {Multiplayer: ctx.options.coop ? "true" : "false"});
+  if (ctx.options.coop) {
+    const log = `${ctx.winePrefix}/drive_c/janus_pf.log`;
+    if (Janus.exists(log)) Janus.remove(log);       // one session's worth
+    ctx.env.JANUS_PF_LOG = `Z:${log}`;
+    if (!brokerPid) {
+      PF_PORT = 47000 + Math.floor(Math.random() * 2000);
+      brokerPid = Janus.spawn(["python3", `${ctx.gameDir}/janus_payload/janus_pf_broker.py`, "--port", String(PF_PORT)], {});
+      Janus.log(`PlayFab broker pid ${brokerPid} on 127.0.0.1:${PF_PORT}`);
+    }
+    ctx.env.JANUS_PF_PORT = String(PF_PORT);
+  }
 };
+
+Game.onStop = function () { brokerPid = null; };
 
 // Profile menus: whether this profile has a save (st_<steamid>/save*.hg).
 Game.profileInfo = function (ctx) {
