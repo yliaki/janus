@@ -10,6 +10,10 @@
 //     open to multiplayer: QSB's server binds its KCP port (UDP), so a port
 //     we can't bind means the host is up. One try per title screen, again
 //     after 20 s if it didn't connect.
+// In every game (JANUS_OW_SKIP_PROLOGUE=1, the handler's "skipPrologue"
+// option): the player knows the launch codes as soon as the solar system
+// loads (PlayerData.LearnLaunchCodes, saved), so the ship can be flown
+// without the observatory prologue.
 // Everything QSB-side is reached by reflection (QSB.Menus.MenuManager,
 // QSB.QSBCore): no compile-time dependency on QSB's assembly.
 using System;
@@ -30,6 +34,7 @@ namespace JanusQsbJoin
         int _port = 7777;
         bool _client;
         bool _autoJoin = true;
+        bool _skipPrologue, _codesDone;
         Type _menuType, _coreType;
         float _nextTry;
         int _tries;
@@ -46,6 +51,7 @@ namespace JanusQsbJoin
             int p;
             if (int.TryParse(Environment.GetEnvironmentVariable("JANUS_QSB_PORT"), out p)) _port = p;
             _autoJoin = Environment.GetEnvironmentVariable("JANUS_QSB_AUTOJOIN") != "0";
+            _skipPrologue = Environment.GetEnvironmentVariable("JANUS_OW_SKIP_PROLOGUE") == "1";
             ModHelper.Console.WriteLine($"Janus: {(_client ? "client" : "host")}, {_address}:{_port}, auto join {_autoJoin}");
         }
 
@@ -86,8 +92,22 @@ namespace JanusQsbJoin
 
         void Update()
         {
-            if (!_client) return;
             var scene = LoadManager.GetCurrentScene();
+            if (_skipPrologue && !_codesDone && scene == OWScene.SolarSystem)
+            {
+                _codesDone = true;
+                try
+                {
+                    if (!PlayerData.KnowsLaunchCodes())
+                    {
+                        PlayerData.LearnLaunchCodes();
+                        PlayerData.SaveCurrentGame();
+                        ModHelper.Console.WriteLine("Janus: launch codes learnt (prologue skipped)");
+                    }
+                }
+                catch (Exception e) { ModHelper.Console.WriteLine("Janus: launch codes: " + e.Message); }
+            }
+            if (!_client) return;
             if (scene != _scene)
             {
                 _scene = scene;

@@ -34,6 +34,9 @@
 // Joining without typing (payload/JanusQsbJoin, an OWML mod of Janus's own):
 // the other players' games fill QSB's connect popup with 127.0.0.1 and
 // connect by themselves as soon as the host's KCP port is bound. UI: Janus's
+// Prologue: "skipPrologue" (off by default; players can turn it on in
+// Janus's game options) gives everyone the launch codes on load
+// (JanusQsbJoin: PlayerData.LearnLaunchCodes), no observatory walk.
 // Unity UI fit as an OWML mod (payload/JanusUiScale), "auto" by default.
 // Validated 2026-12-08 (2 x 1920x540, fake pads): P1 "Open to Multiplayer",
 // P2 untouched joined ("Waiting for server to start..."), P1 woke up, both
@@ -104,6 +107,13 @@ Janus.addOption("autoJoin", {
                "chooses \"Connect to Multiplayer\" (the address is filled in).",
   type: "bool", default: true});
 Game.hostNote = "Opens the loop to multiplayer; it is saved in this profile";
+Janus.addOption("skipPrologue", {
+  label: "Skip the prologue (launch codes)",
+  description: "Players know the ship's launch codes from the start, so the " +
+               "group can fly off at once instead of first walking to the " +
+               "observatory. Off by default: worth doing once on a first " +
+               "play-through. Needs the multiplayer mod (Janus's OWML mod).",
+  type: "bool", default: false});
 
 const modsDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/mods/${ctx.appid}`;
 const realHome = ctx => ctx.profilesDir.replace(/\/\.local\/share\/janus\/profiles\/?$/, "");
@@ -350,6 +360,7 @@ Game.play = function (ctx) {
     ctx.env.JANUS_QSB_ADDRESS = "127.0.0.1";
     ctx.env.JANUS_QSB_PORT = String(KCP_PORT);
     ctx.env.JANUS_QSB_AUTOJOIN = ctx.options.autoJoin ? "1" : "0";
+    ctx.env.JANUS_OW_SKIP_PROLOGUE = ctx.options.skipPrologue ? "1" : "0";
   }
   setupProfile(ctx);
   // Unity under gamescope's WSI layer froze in two other games (Hollow
