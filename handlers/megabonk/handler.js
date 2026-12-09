@@ -27,9 +27,10 @@
 // Validated 2026-12-07 (headless gamescope, fake pads, 2 x 1920x540): BepInEx
 // + BonkSquad 0.2.13 load in both, each pad drives only its own game, player
 // 2 auto-joins player 1 over UDP and both are listed in the co-op panel.
-// NOT validated: a run together. The co-op panel (Ready, Choose map) is
-// mouse-only, and no mouse input reached the game in a headless gamescope.
-// BonkSquad's ReadyAfter/MenuStart testing aids did nothing here.
+// 2026-12-09 (desktop gamescope, fake pads): the co-op panel IS pad-driven
+// (d-pad moves the game's selection marker into it, A presses): P2 Ready,
+// P1 Choose map -> Forest -> Confirm, and both played one run (each sees the
+// other's squad card, shared level-up). The mouse also works (libei).
 //
 // Janus doesn't ship the mod or BepInEx: the first launch downloads the
 // pinned versions (sha256-checked) into ~/.local/share/janus/mods/3405340/
@@ -48,8 +49,9 @@ Game.launchMessage =
   "Multiplayer comes from the BonkSquad mod; the players connect by " +
   "themselves a few seconds after the main menu appears (each player's " +
   "first launch prepares the mod loader for about a minute).\n\n" +
-  "Everyone: Play and pick a character (pad). The co-op panel then needs " +
-  "the MOUSE: the others click Ready, player 1 clicks Choose map.";
+  "Everyone: Play and pick a character. In the co-op panel on the right " +
+  "(reach it with the d-pad, A presses): the others press Ready, then " +
+  "player 1 presses Choose map, picks a map and Confirm.";
 
 const MODS = {
   bepinex: {
