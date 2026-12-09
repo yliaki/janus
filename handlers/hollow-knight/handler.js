@@ -28,6 +28,17 @@
 // Coop worlds live in the HOST's profile (persistentDataPath/HKMultiplayer/
 // Mundos); a guest's character is saved inside the host's world.
 //
+// Text size (handlers/hollow-knight/plugin/JanusHkText.cs, a Modding API mod
+// of Janus's own, payload/JanusHkText): the game draws its HUD and menus in a
+// 16:9 area, so in a 2-4 player tile everything is half its 1080p size and
+// descriptions/dialogue are ~10 px tall. The mod enlarges word-wrapped text
+// (dialogue, lore tablets, item/charm descriptions) by the "textScale"
+// option; menus and the HUD are already in proportion and are left alone.
+// It needs the Modding API, so that comes along even with coop off.
+// Validated 2026-12-09 (1920x540): descriptions 1.5x and still inside their
+// pane; the intro poem, menus and HUD unchanged. New profiles skip the first
+// run's overscan and brightness screens (PlayerPrefs seeded).
+//
 // Validated 2026-12-07 (headless gamescope, fake pads, 2 x 1920x540): mod
 // loads in both, each pad drives only its tile, P2 joins P1's world through
 // Goldberg, each sees the other knight move live; 8+ min without a freeze
@@ -70,6 +81,25 @@ Janus.addOption("coop", {
                "(needs Hollow Knight " + GAME_VERSION + ", the current Steam " +
                "version). Off = plain Hollow Knight, each player alone.",
   type: "bool", default: true});
+Janus.addOption("textScale", {
+  label: "Bigger text",
+  description: "Make dialogue, lore tablets and item/charm descriptions " +
+               "bigger, to read them from the sofa: the game shrinks all its " +
+               "text with the window, to half size in a split screen. " +
+               "\"auto\" = 1.5x in a half or quarter of a 1080p screen. 1.0 = off " +
+               "(and no Modding API when the multiplayer mod is off).",
+  type: "choice", choices: ["auto", "1.0", "1.25", "1.5", "1.75", "2.0"], default: "auto"});
+// The text factor for this tile: 1.5 at a 16:9-equivalent height of 540,
+// 1 at full 1080p (the game shows a 16:9 picture: height min(h, w*9/16)).
+function textScale(ctx) {
+  const o = ctx.options.textScale;
+  if (o && o !== "auto") return parseFloat(o) || 1;
+  if (!ctx.width || !ctx.height) return 1;
+  const eff = Math.min(ctx.height, ctx.width * 9 / 16);
+  return Math.min(1.5, Math.max(1, Math.round(1080 / eff * 0.75 * 4) / 4));
+}
+const needsApi = ctx => ctx.options.coop || textScale(ctx) > 1;
+
 Janus.addOption("importSave", {
   label: "Copy my save into",
   description: "Copy your real saves (all four slots) into a player's " +
@@ -170,9 +200,14 @@ function fetchMod(ctx, mod) {
 }
 
 Game.onMirrorReady = function (ctx) {
-  if (!ctx.options.coop) return;
+  if (!needsApi(ctx)) return;
   const mod = modSpec(ctx);
   const v = installedVersion(ctx);
+  if (mod === MOD && v !== GAME_VERSION && !ctx.options.coop) {
+    // Only the bigger text wanted it: not worth stopping the game for.
+    Janus.log(`Hollow Knight ${v || "?"} is not ${GAME_VERSION}: no Modding API, so no bigger text`);
+    return;
+  }
   if (mod === MOD && v !== GAME_VERSION)
     Janus.error(
       `HKMultiplayer ${MOD.version} needs Hollow Knight ${GAME_VERSION}, but ` +
@@ -189,7 +224,11 @@ Game.onMirrorReady = function (ctx) {
     if (name === "Mods") continue;
     Janus.copy(f, `${managed}/${name}`);
   }
-  Janus.copy(`${src}/Mods/HKMultiplayer`, `${managed}/Mods/HKMultiplayer`);
+  if (ctx.options.coop)
+    Janus.copy(`${src}/Mods/HKMultiplayer`, `${managed}/Mods/HKMultiplayer`);
+  if (textScale(ctx) > 1) {
+    Janus.deployPayload(`${managed}/Mods`);
+  }
 };
 
 const DATA_REL = "drive_c/users/steamuser/AppData/LocalLow/Team Cherry/Hollow Knight";
@@ -232,6 +271,14 @@ const REG_KEY = "[Software\\\\Team Cherry\\\\Hollow Knight]";
 function setUnityResolution(ctx) {
   const reg = `${ctx.winePrefix}/user.reg`;
   if (!Janus.exists(reg) || !ctx.width || !ctx.height) return;
+  // Unity PlayerPrefs (DWORD ints; floats are hex(4) doubles). The first
+  // run's overscan and brightness screens are skipped (their defaults kept).
+  const firstRun = {
+    "VidOSSet_h392329728": 1,
+    "VidOSValue_h2042059497": 0.0,
+    "VidBrightSet_h723137598": 1,
+    "VidBrightValue_h1514527511": 20.0,
+  };
   const vals = {
     "Screenmanager Resolution Width_h182942802": ctx.width,
     "Screenmanager Resolution Height_h2627697771": ctx.height,
@@ -239,6 +286,11 @@ function setUnityResolution(ctx) {
     "Screenmanager Resolution Use Native_h1405027254": 0,
   };
   const dword = v => "dword:" + (v >>> 0).toString(16).padStart(8, "0");
+  const dbl = v => {
+    const b = new Uint8Array(new Float64Array([v]).buffer);
+    return "hex(4):" + Array.from(b, x => x.toString(16).padStart(2, "0")).join(",");
+  };
+  const enc = (name, v) => /Value_/.test(name) ? dbl(v) : dword(v);
   const lines = Janus.readFile(reg).split("\n");
   let start = lines.findIndex(l => l.startsWith(REG_KEY));
   if (start < 0) {
@@ -247,10 +299,12 @@ function setUnityResolution(ctx) {
   }
   let end = start + 1;
   while (end < lines.length && !lines[end].startsWith("[")) end++;
-  for (const [name, v] of Object.entries(vals)) {
-    const line = `"${name}"=${dword(v)}`;
+  const all = Object.entries(vals).map(([n, v]) => [n, v, true])
+    .concat(Object.entries(firstRun).map(([n, v]) => [n, v, false]));
+  for (const [name, v, force] of all) {
+    const line = `"${name}"=${enc(name, v)}`;
     const i = lines.slice(start, end).findIndex(l => l.startsWith(`"${name}"=`));
-    if (i >= 0) lines[start + i] = line;
+    if (i >= 0) { if (force) lines[start + i] = line; }
     else { lines.splice(end - (lines[end - 1] === "" ? 1 : 0), 0, line); end++; }
   }
   Janus.writeFile(reg, lines.join("\n"));
@@ -267,6 +321,7 @@ Game.play = function (ctx) {
   // WaitForLastPresentationAndGetTimestamp, UnityPlayer.pdb) and a present
   // never completes. Presenting through gamescope's Xwayland instead: none.
   ctx.env.ENABLE_GAMESCOPE_WSI = "0";
+  ctx.env.JANUS_TEXT_SCALE = String(textScale(ctx));
   if (ctx.width && ctx.height)
     ctx.gameArgs.push("-screen-fullscreen", "0",
                       "-screen-width", String(ctx.width),
