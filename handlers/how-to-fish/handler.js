@@ -23,8 +23,10 @@
 Game.appid = 4001890;
 Game.name = "How to Fish";
 Game.launchMessage =
-  "To play together: one player hosts a game (friends-only or public) and " +
-  "uses the invite button; the others join automatically.";
+  "To play together: player 1 chooses Host Game, then a saved game (or a " +
+  "new one: L3+R3 types its name). The cursor starts in the name field: " +
+  "press B to get the controller out of it. In the game, Start -> Invite " +
+  "Friend: the others join automatically.";
 Game.isolation = "full";
 Game.borderless = false;
 Game.goldberg = true;
