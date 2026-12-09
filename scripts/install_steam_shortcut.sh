@@ -66,7 +66,24 @@ fi
 status=0
 output="$(python3 -m src.bigpicture.install_shortcut ${ARGS[@]+"${ARGS[@]}"} 2>&1)" || status=$?
 
+# SteamOS (Steam Deck) in Desktop Mode: don't start a desktop Steam again;
+# go back to Gaming Mode, where SteamOS starts Steam its own way and the new
+# shortcut appears in the library (what the "Return to Gaming Mode" icon does).
+STEAMOS=0
+if command -v steamos-session-select >/dev/null 2>&1 \
+   || grep -qsE '^ID=steamos' /etc/os-release; then
+    STEAMOS=1
+fi
+
 restart_note=""
+if [ "$RESTART" -eq 1 ] && [ "$STEAMOS" -eq 1 ] && [ "$status" -eq 0 ] && [ "$REMOVE" -eq 0 ] \
+   && command -v steamos-session-select >/dev/null 2>&1; then
+    if [ "$YES" -eq 1 ] || ask "Janus is now in your Steam library. Return to Gaming Mode now to play? (No = start Steam again here in Desktop Mode.)"; then
+        say info "Returning to Gaming Mode. Janus is in your library (Non-Steam)."
+        setsid -f steamos-session-select gamescope >/dev/null 2>&1 </dev/null
+        exit 0
+    fi
+fi
 if [ "$RESTART" -eq 1 ]; then
     if [ ${#STEAM[@]} -gt 0 ]; then
         setsid -f "${STEAM[@]}" >/dev/null 2>&1 </dev/null
