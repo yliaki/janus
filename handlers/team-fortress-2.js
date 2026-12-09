@@ -45,6 +45,15 @@ Janus.addOption("mvm", {
                "and everyone else joins it. Off: everyone starts in the " +
                "main menu.",
   type: "bool", default: true});
+// tf_mvm_skill: the server's challenge level for the robot army (1 =
+// easiest, 3 = normal, 5 = hardest), applied on top of the mission.
+const SKILLS = {"Easiest": 1, "Easy": 2, "Normal": 3, "Hard": 4, "Hardest": 5};
+Janus.addOption("difficulty", {
+  label: "Robot difficulty",
+  description: "How tough the robots are (TF2's own challenge level, on " +
+               "top of the mission's difficulty). Easy and Easiest make " +
+               "them weaker, for a more relaxed game together.",
+  type: "choice", choices: Object.keys(SKILLS), default: "Normal"});
 Janus.addOption("mvmMap", {
   label: "Mann vs. Machine map",
   description: "The map (and its default mission) player 1 starts.",
@@ -114,6 +123,7 @@ Game.play = function (ctx) {
       // split screen usually has are in.
       ctx.gameArgs.push("+maxplayers", "32", "+mp_idledealmethod", "0",
                         "+tf_mvm_min_players_to_start", "1",
+                        "+tf_mvm_skill", String(SKILLS[ctx.options.difficulty] || 3),
                         "+map", MAPS[ctx.options.mvmMap] || "mvm_decoy");
     else
       ctx.gameArgs.push("+connect", `${serverAddress()}:${PORT}`);

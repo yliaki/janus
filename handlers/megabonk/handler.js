@@ -94,7 +94,7 @@ Janus.addOption("uiScale", {
                "whole 1080p screen. 1.0 = the game's own size. Needs the " +
                "multiplayer mod's loader (co-op on).",
   type: "choice", choices: ["auto", "1.0", "1.25", "1.5", "1.75", "2.0", "2.5"],
-  default: "auto"});
+  default: "1.5"});
 
 function uiFactor(ctx) {
   if (ctx.options.uiScale !== "auto") return parseFloat(ctx.options.uiScale) || 1;
