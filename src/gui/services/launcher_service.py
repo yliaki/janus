@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThread, Qt, Signal
+from PySide6.QtCore import QObject, QThread, Qt, Signal, Slot
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / 'host'))
 from steam import launch_steam_game, goldberg_mirror_dir
@@ -631,8 +631,23 @@ class LauncherService(QObject):
                 w, t = self._build_worker(i)
                 self._workers.append(w)
                 self._threads.append(t)
-            for i, thread in enumerate(self._threads):
-                QTimer.singleShot(settle + i * 3000, thread.start)
+            # One after the other, like split_session (CLI): the next starts
+            # Game.staggerSeconds (default 3) after the previous one has
+            # *finished launching*, its onInstanceStarted hook included. A
+            # handler that waits there (TF2: until its server is up) holds
+            # the others back; a fixed timer started them too early.
+            self._stagger = 3.0
+            if script is not None and script.has('staggerSeconds'):
+                try:
+                    self._stagger = float(script.get('staggerSeconds'))
+                except (TypeError, ValueError):
+                    pass
+            self._chain_next = 1
+            for w in self._workers:
+                w.started.connect(self._launched_next)
+                w.error.connect(self._failed_next)
+            if self._threads:
+                QTimer.singleShot(settle, self._threads[0].start)
 
     def launch_config(self, config, script=None):
         """launch_all() for a fully resolved SessionConfig (handler defaults
@@ -689,6 +704,26 @@ class LauncherService(QObject):
             input_mode=mode,
             fps_limit=config.fps_limit,
         )
+
+    @Slot(int, int)
+    def _launched_next(self, index, _pid):
+        self._start_next_instance(index)
+
+    @Slot(int, str)
+    def _failed_next(self, index, _msg):
+        self._start_next_instance(index)
+
+    def _start_next_instance(self, index):
+        """An instance finished launching (or failed): start the next one,
+        Game.staggerSeconds later. Runs on the GUI thread (queued from the
+        worker's thread)."""
+        from PySide6.QtCore import QTimer
+        n = getattr(self, '_chain_next', 0)
+        if index != n - 1 or n >= len(self._threads):
+            return
+        self._chain_next = n + 1
+        thread = self._threads[n]
+        QTimer.singleShot(int(max(0.0, self._stagger) * 1000), thread.start)
 
     def _resolve_host_index(self, instances_config, host_instance: int):
         """Map the user's 1-based ``host_instance`` to a position in

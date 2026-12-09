@@ -6,10 +6,10 @@
 //   server on an MvM map (+map, sv_lan 1, -insecure), the others
 //   +connect <this machine's LAN address>:27015, each with its own server/client port (as in
 //   sven-coop.js). The waves start once everyone has readied up.
-//   Validated 2026-12-09 (2 x 1920x540, Decoy, Steam Input mode, two pads):
-//   both on the server, each pad moves only its own Heavy, both see each
-//   other. One A press on player 2's class menu was lost while player 1's
-//   window had the focus (Steam Input); gameplay input reached both.
+//   Validated 2026-12-09 through Big Picture (2 x 1920x540, Decoy, Janus
+//   input, two pads): both on the server, each pad moves its own player,
+//   the upgrade station works with the pad (d-pad picks, A buys, B
+//   leaves), Back readies both up and the wave starts.
 // - Video: TF2 rewrites tf/videoconfig_linux.cfg to the gamescope canvas on
 //   every run; -w/-h only make the first frame right.
 // - A crash or kill leaves /tmp/source_engine_<hash>.lock and the next start
@@ -21,11 +21,14 @@ Game.maxPlayers = 6;               // an MvM team
 Game.hostPlayer = 1;
 Game.hostNote = "Runs the Mann vs. Machine server";
 Game.isolation = "prefix";
-// Gameplay reads pads only through Steam Input (in Janus input mode the
-// menus worked but nobody could move, 2026-12-09): Steam Input mode, with
-// the per-instance vtable filter so each game sees only its player's pad.
-Game.janusInput = false;
-Game.steamInputFilter = true;
+// Controllers: Janus input, each game its own virtual Xbox pad, played
+// through TF2's own (legacy) joystick support, which is off by default
+// (joystick 0: menus worked but nobody could move). janus_pad.cfg (written
+// and copies of Valve's 360controller configs in tf/custom/janus/,
+// removed at session end) turn it on and add what a pad lacks: Back = ready up (MvM,
+// F4 on a keyboard), Y = change class. Steam Input mode worked for moving
+// but offered no way to bind ready.
+Game.steamInputFilter = false;
 Game.borderless = false;
 Game.kwinKeepAbove = false;
 Game.gameArgs = "-novid -insecure +sv_lan 1";
@@ -49,8 +52,8 @@ Janus.addOption("mvmMap", {
 if (Janus.getOption("mvm")) {
   Game.launchMessage =
     "Player 1 starts a Mann vs. Machine server, the others join it " +
-    "automatically. Pick a class, then everyone readies up (F4 on a " +
-    "keyboard) to start the wave.";
+    "automatically. Pick a class (A), then everyone readies up to start the " +
+    "wave: Back (View) on a controller, F4 on a keyboard. Y changes class.";
 }
 
 // The server ignores packets from 127.0.0.1 (no reply even to a server
@@ -66,16 +69,51 @@ function serverAddress() {
   return "127.0.0.1";
 }
 
+// TF2 runs 360controller*.cfg itself once it sets up the pad (after any
+// +exec on the command line, which it then overrides: Back still opened
+// the class menu), so Janus's binds go into copies of those files in
+// tf/custom/janus/cfg/, which win over tf/cfg/.
+const PAD_CFG_DIR = "tf/custom/janus/cfg";
+const PAD_BINDS = `
+// Janus split screen: what a pad lacks (removed when the session ends).
+joystick 1
+bind "BACK" "player_ready_toggle"
+bind "JOY7" "player_ready_toggle"
+bind "Y_BUTTON" "changeclass"
+bind "JOY4" "changeclass"
+`;
+
+function writePadCfg(ctx) {
+  for (const name of ["360controller.cfg", "360controller-linux.cfg"]) {
+    const orig = `${ctx.installDir}/tf/cfg/${name}`;
+    const base = Janus.exists(orig) ? Janus.readFile(orig) : "";
+    Janus.writeFile(`${ctx.installDir}/${PAD_CFG_DIR}/${name}`, base + "\n" + PAD_BINDS);
+  }
+  Janus.writeFile(`${ctx.installDir}/${PAD_CFG_DIR}/janus_pad.cfg`,
+                  "exec 360controller\nexec 360controller-linux\n");
+}
+
 Game.play = function (ctx) {
+  writePadCfg(ctx);
+  ctx.gameArgs.push("+exec", "janus_pad");
   if (ctx.width && ctx.height)
     ctx.gameArgs.push("-w", String(ctx.width), "-h", String(ctx.height));
   if (ctx.options.mvm) {
+    // Again after any saved launch options (a GUI preset with "+sv_lan 0"
+    // made the server check Steam tickets: both players run on the same
+    // account, and the joiner got "STEAM validation rejected", the host
+    // "Invalid STEAM UserID Ticket"). Later arguments win.
+    ctx.gameArgs.push("-insecure", "+sv_lan", "1");
     ctx.gameArgs.push("-port", String(PORT - 1 + ctx.instance),
                       "+clientport", String(27004 + ctx.instance));
     if (ctx.instance === 1)
       // mp_idledealmethod 0: no idle kick (a joiner sitting on the MOTD
       // while the others get ready was "Kicked due to inactivity").
+      // tf_mvm_min_players_to_start 1: by default the server sits at
+      // "Waiting for players" (no readying) until more players than a
+      // split screen usually has are in.
       ctx.gameArgs.push("+maxplayers", "32", "+mp_idledealmethod", "0",
+                        "+tf_mvm_min_players_to_start", "1",
                         "+map", MAPS[ctx.options.mvmMap] || "mvm_decoy");
     else
       ctx.gameArgs.push("+connect", `${serverAddress()}:${PORT}`);
@@ -97,6 +135,10 @@ Game.onInstanceStarted = function (ctx) {
 };
 
 Game.onStop = function (ctx) {
+  // Only exec'd on Janus's command line, so harmless if it stays.
+  // (onStop's ctx has no installDir in every launch path.)
+  const dir = Janus.appInstallDir(440);
+  if (dir) Janus.run(["rm", "-rf", `${dir}/tf/custom/janus`]);
   // Stale engine locks (see above); only when no TF2 runs any more.
   if (Janus.run(["pgrep", "-x", "tf_linux64"]).code !== 0)
     Janus.run(["sh", "-c", "rm -f /tmp/source_engine_*.lock"]);
