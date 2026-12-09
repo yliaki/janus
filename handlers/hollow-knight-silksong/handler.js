@@ -30,6 +30,16 @@ Game.goldberg = true;            // own Steam ID per player + the mirror for the
 Game.goldbergDisableLan = false; // SSMP Steam lobbies/invites between instances
 Game.goldbergInvites = true;
 Game.oskEnabled = true;          // SSMP's connect menu asks for text
+// Joining without the mouse (2026-12-09): Janus's plugin (plugin/
+// JanusSsmpJoin.cs, option autoJoin, on) presses HOST in player 1's game
+// and CONNECT in the others' when a player opens "Start Multiplayer";
+// SSMP then shows the save slots. Validated with 2 x 1920x540: P1 hosted,
+// picked a slot; P2 connected by itself ("Player 'Player3' connected"),
+// picked a slot, both in the opening. New profiles skip the language,
+// overscan and brightness screens (seedPrefs). (In that test, run with
+// Steam Input, Steam stopped feeding the pads after the first menus; the
+// slots were clicked. Janus input mode doesn't depend on Steam's focus.)
+//
 // Unity's player resolves /proc/self/exe and keeps its single-instance lock
 // (boot.config "single-instance") as unity.lock beside it: through the
 // mirror's symlink that was the Steam install, shared by every instance
@@ -39,11 +49,9 @@ Game.mirrorCopyInstead = ["Hollow Knight Silksong"];
 Game.mirrorExclude = ["unity.lock"];
 Game.launchMessage =
   "Multiplayer comes from the SSMP mod. Each player loads their own save.\n\n" +
-  "SSMP's multiplayer menu needs the MOUSE (click a game to give it the " +
-  "mouse): one player chooses \"Start Multiplayer\" on the title screen, " +
-  "opens the Direct IP tab and clicks HOST LOBBY; the others choose " +
-  "\"Start Multiplayer\", Direct IP, and CONNECT (127.0.0.1 and your name " +
-  "are filled in). Then pick a save slot.";
+  "Everyone chooses \"Start Multiplayer\" on the title screen: player 1's " +
+  "game hosts and the others connect by themselves; then everyone picks a " +
+  "save slot.";
 
 // Pinned downloads (verified 2026-11-01). Bump together with a test.
 const MODS = {
@@ -59,6 +67,13 @@ const MODS = {
   },
 };
 
+Janus.addOption("autoJoin", {
+  label: "Host and join by themselves",
+  description: "When a player opens SSMP's \"Start Multiplayer\" screen, " +
+               "Janus's plugin presses HOST in player 1's game and CONNECT in " +
+               "the others' (Direct IP, 127.0.0.1) as soon as the host is up, " +
+               "so nobody needs the mouse. Off = click them yourselves.",
+  type: "bool", default: true});
 Janus.addOption("ssmp", {
   label: "Multiplayer mod (SSMP)",
   description: "Load SSMP so the players can join each other's game. Off = " +
@@ -94,6 +109,11 @@ Game.onMirrorReady = function (ctx) {
   Janus.copy(`${dir}/${PACK}/BepInExPack/libdoorstop.so`, `${ctx.gameDir}/libdoorstop.so`);
   Janus.copy(`${dir}/${SSMP}`, `${ctx.gameDir}/BepInEx/plugins/SSMP`);
   Janus.remove(`${ctx.gameDir}/BepInEx/plugins/SSMP/.complete`);
+  // Janus's plugin (plugin/JanusSsmpJoin.cs): HOST / CONNECT pressed by itself.
+  const tmp = `${ctx.gameDir}/janus_payload`;
+  Janus.deployPayload(tmp);
+  Janus.copy(`${tmp}/JanusSsmpJoin.dll`, `${ctx.gameDir}/BepInEx/plugins/JanusSsmpJoin.dll`);
+  Janus.remove(tmp);
 };
 
 Game.buildCommand = function (ctx) {
@@ -119,15 +139,36 @@ function ssmpSettings(ctx) {
   if (Janus.exists(f)) {
     try { s = Janus.readJson(f); } catch (e) { s = {}; }
   }
-  // SSMP limits names to 20 letters/digits/spaces.
-  s.Username = ctx.profile.name.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 20) || "Player";
+  // SSMP's server rejects a username with anything but letters and digits
+  // ("invalid characters in username": a space too, 2026-12-09): "Player 3"
+  // becomes "Player3". At most 20.
+  s.Username = ctx.profile.name.replace(/[^A-Za-z0-9]/g, "").slice(0, 20) || "Player";
   if (!s.ConnectAddress) s.ConnectAddress = "127.0.0.1";
   if (!s.ConnectPort) s.ConnectPort = 26960;
   Janus.writeJson(f, s);
 }
 
+// A fresh profile's first-start screens: language, overscan and brightness
+// calibration, skipped (Steam's language, the games' defaults). Unity's
+// PlayerPrefs XML, each only if not set yet.
+const FIRST_RUN = [["GameLangSet", "int", 1], ["VidOSSet", "int", 1], ["VidOSValue", "float", 0],
+                   ["VidBrightSet", "int", 1], ["VidBrightValue", "float", 20]];
+function seedPrefs(ctx) {
+  for (const f of [`${ctx.home}/.config/unity3d/unknown/unknown/prefs`, `${dataDir(ctx)}/prefs`]) {
+    let xml = Janus.exists(f) ? Janus.readFile(f)
+      : '<unity_prefs version_major="1" version_minor="1">\n</unity_prefs>';
+    for (const [k, type, v] of FIRST_RUN)
+      if (!new RegExp(`<pref name="${k}"`).test(xml))
+        xml = xml.replace("</unity_prefs>", `\t<pref name="${k}" type="${type}">${v}</pref>\n</unity_prefs>`);
+    Janus.writeFile(f, xml);
+  }
+}
+
 Game.play = function (ctx) {
+  seedPrefs(ctx);
   if (ctx.options.ssmp) {
+    ctx.env.JANUS_SSMP_AUTO = ctx.options.autoJoin ? "1" : "0";
+    ctx.env.JANUS_SSMP_PORT = "26960";
     ctx.env.DOORSTOP_ENABLED = "1";
     ctx.env.DOORSTOP_TARGET_ASSEMBLY = `${ctx.gameDir}/BepInEx/core/BepInEx.Preloader.dll`;
     ctx.env.JANUS_DOORSTOP_LIB = `${ctx.gameDir}/libdoorstop.so`;
