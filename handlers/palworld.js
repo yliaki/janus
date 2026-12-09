@@ -14,6 +14,14 @@
 // The shipping exe is SteamStub-wrapped (.bind) and relaunches through Steam;
 // Game.steamStubExes makes Janus unpack it with Steamless (cached, redone after
 // a game update) and launch the unpacked copy from a per-instance mirror.
+//
+// Re-validated 2026-12-09 on Palworld 1.0 (v1.0.5, installed in a library on
+// another drive than the server): both join 127.0.0.1:8211 (Join
+// Multiplayer Game, address prefilled, Connect), each creates its own
+// character and they play together; pads move each player. At 1920x540 the
+// server list's address bar overlaps the list (cosmetic). Once, on the very
+// first start of fresh prefixes, player 2's window came up 32767x101 (black
+// tile); a restart fixed it.
 Game.appid = 1623730;
 Game.name = "Palworld";
 Game.maxPlayers = 4;
