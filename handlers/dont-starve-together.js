@@ -26,7 +26,8 @@ Game.resizeGame = "window";
 Game.name = "Don't Starve Together";
 Game.maxPlayers = 6;
 Game.launchMessage =
-  "At the start press A (Enable Controller), then Play.\n\n" +
+  "At the start press A (Enable Controller, or Play Offline if it says it "+
+  "couldn't connect to Steam), then Play.\n\n" +
   "To play together: one player chooses Host Game and creates a world " +
   "(Generate World is the Menu button). The others choose Browse Games, " +
   "pick that world from the list and press Menu (Join).";
