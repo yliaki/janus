@@ -28,9 +28,9 @@
 // "Spawn together" (default) pins the server's SpawnPoint to one Muldraugh
 // house, so everyone starts in the same place (and skips the town picker).
 //
-// Players still accept the game's Terms of Service once per profile (A twice
-// with the pad: the first press activates the pad) and make a character
-// (pad: B leaves a list, A = Next/Play).
+// The Terms of Service are accepted for each profile (options.ini
+// termsOfServiceVersion=1). Players make a character (pad: B leaves a list,
+// A = Next/Play).
 //
 // Validated 2026-12-07 (headless gamescope, fake pads, 2 x 1920x540): server
 // up in seconds, both games join by themselves, character creation on the
@@ -205,6 +205,12 @@ const JANUS_PAD_GUID = "030000005e0400008e02000010010000";  // Janus input's Xbo
 function gameOptions(ctx) {
   const f = `${ctx.home}/Zomboid/options.ini`;
   const values = {showSurvivalGuide: ctx.options.survivalGuide ? "true" : "false"};
+  // Terms of Service accepted (what the game writes on ACCEPT): no ToS
+  // screen before the game, which stopped new players (EULAs are accepted
+  // for the players, AGENTS_WRITE_HANDLERS.md).
+  const tos = /^termsOfServiceVersion=(-?\d+)$/m.exec(
+    Janus.exists(f) ? Janus.readFile(f) : "");
+  if (!tos || Number(tos[1]) < 1) values.termsOfServiceVersion = "1";
   if (ctx.width && ctx.height)
     Object.assign(values, {fullScreen: "false", width: String(ctx.width),
                            height: String(ctx.height)});
