@@ -30,6 +30,10 @@
 //   the "Discord integration" popup) turns it off; OptionsCrossplay=0 too.
 //   The prefs file is ~/.config/unity3d/unknown/unknown/prefs here (Unity
 //   names the prefs dir before it reads app.info?); both paths are written.
+// - Startup: no intro movie (-skipintro; OptionsIntroMovieEnabled=0 too).
+//   The EULA can't be pre-accepted: on a profile's first start the game
+//   rewrites all its prefs (seeded EulaVersionAccepted and GameVersion
+//   included, 2026-12-09), so each player accepts it once.
 Game.appid = 251570;
 Game.name = "7 Days to Die";
 Game.maxPlayers = 8;
@@ -44,7 +48,7 @@ Game.mirrorCopyInstead = ["7DaysToDie.x86_64", "platform.cfg"];
 Game.mirrorExclude = ["EasyAntiCheat", "7DaysToDie_EAC", "unity.lock"];
 Game.staggerSeconds = 8;           // heavy start-up (~several GB each)
 Game.launchMessage =
-  "Accept the EULA once per player (scroll down, Start = Accept).\n\n" +
+  "A player's first start shows the EULA: scroll down, Start = Accept.\n\n" +
   "To play together: player 1 chooses Play Game, New Game (or Continue " +
   "Game) and Start, then Spawn (D-pad up, A). The others choose Play " +
   "Game, RB to Join a Game, move up to the icons above the list and press " +
@@ -63,14 +67,17 @@ Game.buildCommand = function (ctx) {
 // Unity's Linux PlayerPrefs file (XML): set some int prefs.
 // ServerEnabled: a hosted game is an offline server otherwise ("NET: Starting
 // offline server"), invisible to the others; crossplay needs EOS.
+// OptionsIntroMovieEnabled 0 (+ -skipintro): no TFP intro movie.
 const PREFS = {DiscordDisabled: 1, DiscordFirstTimeInfoShown: 1, OptionsCrossplay: 0,
-               ServerEnabled: 1, ServerAllowCrossplay: 0};
+               ServerEnabled: 1, ServerAllowCrossplay: 0, OptionsIntroMovieEnabled: 0};
+
 function setPrefs(ctx) {
+  const prefs = PREFS;
   for (const dir of ["unknown/unknown", "The Fun Pimps/7 Days To Die"]) {
     const f = `${ctx.home}/.config/unity3d/${dir}/prefs`;
     let xml = Janus.exists(f) ? Janus.readFile(f)
       : '<unity_prefs version_major="1" version_minor="1">\n</unity_prefs>';
-    for (const [k, v] of Object.entries(PREFS)) {
+    for (const [k, v] of Object.entries(prefs)) {
       const line = `\t<pref name="${k}" type="int">${v}</pref>`;
       const re = new RegExp(`\\t?<pref name="${k}" type="[^"]*">[^<]*</pref>`);
       xml = re.test(xml) ? xml.replace(re, line) : xml.replace("</unity_prefs>", line + "\n</unity_prefs>");
@@ -82,7 +89,7 @@ function setPrefs(ctx) {
 Game.play = function (ctx) {
   setPrefs(ctx);
   ctx.env.LD_LIBRARY_PATH = ctx.gameDir;   // as the game's own scripts do
-  ctx.gameArgs.push("-noeac", "-AllowCrossplay=false", "-SkipNewsScreen=true");
+  ctx.gameArgs.push("-noeac", "-AllowCrossplay=false", "-SkipNewsScreen=true", "-skipintro");
   if (ctx.width && ctx.height)
     ctx.gameArgs.push("-screen-fullscreen", "0",
                       "-screen-width", String(ctx.width),
