@@ -6,7 +6,7 @@ Item {
 
     // Pads do nothing here: players mashing buttons at a game's intro would
     // otherwise stop everything. Stop all and removing a player are
-    // mouse-only (or Alt+2). A free pad joins by holding Start (backend).
+    // mouse-only (or Alt+2, or Start+Select held: launcher_service.py). A free pad joins by holding Start (backend).
     function handle(btn, js) {}
 
     Image {
@@ -202,7 +202,7 @@ Item {
 
         Text {
             id: altText
-            text: "Alt+2 stops all games from anywhere · Alt+1 releases the mouse from a game"
+            text: "Alt+2 or holding Start+Select on a controller stops all games · Alt+1 releases the mouse from a game"
             color: Theme.dim
             font.pixelSize: Theme.px(20)
             wrapMode: Text.Wrap

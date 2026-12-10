@@ -36,19 +36,21 @@ class ProcessBar(QWidget):
 
         layout.addStretch()
 
-        hotkey_hint = QLabel("Alt+1: release cursor · Alt+2: stop all")
+        hotkey_hint = QLabel("Alt+1: release cursor · Alt+2 or hold Start+Select: stop all")
         hotkey_hint.setStyleSheet("color: #888; padding-right: 8px;")
         hotkey_hint.setToolTip(
             "Global hotkeys active while a session is running:\n"
             "  Alt+1 — release mouse cursor from the focused gamescope window\n"
-            "  Alt+2 — stop all instances"
+            "  Alt+2 — stop all instances\n"
+            "Controller: hold Start+Select on a playing pad to stop all\n"
+            "  (a bar appears after 2 s; let go before it fills to keep playing)"
         )
         layout.addWidget(hotkey_hint)
 
         self._stop_btn = QPushButton("Stop All  (Alt+2)")
         self._stop_btn.setFixedWidth(130)
         self._stop_btn.setStyleSheet("QPushButton { background: #f44336; color: white; font-weight: bold; padding: 6px; }")
-        self._stop_btn.setToolTip("Stop all running instances (global hotkey: Alt+2)")
+        self._stop_btn.setToolTip("Stop all running instances (global hotkey: Alt+2, or hold Start+Select on a controller)")
         self._stop_btn.setEnabled(False)
         layout.addWidget(self._stop_btn)
 
