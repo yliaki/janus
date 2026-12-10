@@ -609,6 +609,37 @@ def test_extract_refuses_escapes(tmp):
             check(True, f'{name} refused')
 
 
+def test_writes_never_reach_install(tmp):
+    """copy/mkdir/symlink/remove/binaryPatch below a whole-dir symlink in a
+    mirror (OakGame/Binaries/Win64 -> install) touch the mirror only."""
+    s = make_script(tmp, 'Game.id = "w";')
+    inst = tmp / 'inst' / 'Bin'
+    inst.mkdir(parents=True)
+    (inst / 'game.exe').write_bytes(b'ABCD')
+    (inst / 'keep.dat').write_text('x')
+    mirror = tmp / 'mirror'
+    (mirror / 'Sub').mkdir(parents=True)
+    (mirror / 'Sub' / 'Bin').symlink_to(inst)
+    src = tmp / 'src'
+    (src / 'Plugins').mkdir(parents=True)
+    (src / 'Plugins' / 'p.dll').write_text('p')
+    (src / 'proxy.dll').write_text('d')
+    b = mirror / 'Sub' / 'Bin'
+    s._api_copy(str(src / 'proxy.dll'), str(b / 'proxy.dll'))
+    s._api_copy(str(src / 'Plugins'), str(b / 'Plugins'))
+    s._api_mkdir(str(b / 'NewDir'))
+    s._api_symlink(str(src / 'proxy.dll'), str(b / 'link.dll'))
+    s._api_remove(str(b / 'keep.dat'), {})
+    s._api_binaryPatch(str(b / 'game.exe'), '4142', '5859')
+    check(sorted(p.name for p in inst.iterdir()) == ['game.exe', 'keep.dat'],
+          'install untouched')
+    check((inst / 'game.exe').read_bytes() == b'ABCD', 'install exe unpatched')
+    check(not b.is_symlink() and (b / 'proxy.dll').is_file()
+          and (b / 'Plugins' / 'p.dll').is_file() and (b / 'NewDir').is_dir()
+          and not (b / 'keep.dat').exists()
+          and (b / 'game.exe').read_bytes() == b'XYCD', 'mirror got every change')
+
+
 def test_download_flaky(tmp):
     """Janus.download survives dropped connections (with and without Range
     support) and corrupted bodies, and gives up cleanly on a 404."""

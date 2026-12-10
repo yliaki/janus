@@ -26,6 +26,7 @@ import os
 import re
 import shlex
 import shutil
+import tempfile
 import subprocess
 import sys
 import threading
@@ -729,6 +730,34 @@ class HandlerScript:
             return self._coerce_option(spec, raw) if spec else raw
         return self._option_specs.get(key, {}).get('default')
 
+    @staticmethod
+    def _unshare_parents(path: Path) -> Path:
+        """Materialize every symlinked ancestor directory of *path* (mirror
+        style: a real dir whose children are symlinks), so creating, writing,
+        moving or deleting *path* touches the mirror, never the directory a
+        whole-dir symlink points into (the real install)."""
+        ancestors = []
+        cur = path.parent
+        while cur != cur.parent:
+            ancestors.append(cur)
+            cur = cur.parent
+        roots = [(Path.home() / '.local' / 'share' / 'janus').resolve(),
+                 Path(tempfile.gettempdir()).resolve()]
+        for d in reversed(ancestors):          # root-first
+            if not (d.is_symlink() and Path(os.path.realpath(d)).is_dir()):
+                continue
+            # Only inside Janus's own tree (mirrors, isolated homes): a
+            # symlinked dir elsewhere (~/.steam, a library) is the user's.
+            lives = d.parent.resolve() / d.name
+            if not any(lives.is_relative_to(r) and lives != r for r in roots):
+                continue
+            target = Path(os.path.realpath(d))
+            d.unlink()
+            d.mkdir()
+            for child in target.iterdir():
+                (d / child.name).symlink_to(child)
+        return path
+
     def _prepare_write(self, path: Path) -> Path:
         """Make *path* safe to write: goldberg mirrors are symlink farms into
         the REAL install dir, so writing through a symlink would silently
@@ -736,18 +765,7 @@ class HandlerScript:
         becomes a real copy of its target; a symlinked ancestor directory is
         materialized mirror-style (real dir, children symlinked) so only the
         touched entry becomes real."""
-        ancestors = []
-        cur = path.parent
-        while cur != cur.parent:
-            ancestors.append(cur)
-            cur = cur.parent
-        for d in reversed(ancestors):          # root-first
-            if d.is_symlink() and Path(os.path.realpath(d)).is_dir():
-                target = Path(os.path.realpath(d))
-                d.unlink()
-                d.mkdir()
-                for child in target.iterdir():
-                    (d / child.name).symlink_to(child)
+        self._unshare_parents(path)
         if path.is_symlink():
             target = Path(os.path.realpath(path))
             path.unlink()
@@ -890,7 +908,7 @@ class HandlerScript:
         return sorted(_glob(pat, recursive=True))
 
     def _api_mkdir(self, p):
-        self._resolve(p).mkdir(parents=True, exist_ok=True)
+        self._unshare_parents(self._resolve(p) / '_').parent.mkdir(parents=True, exist_ok=True)
         return None
 
     def _copy_entry(self, s: Path, d: Path):
@@ -914,7 +932,7 @@ class HandlerScript:
                 self._copy_entry(item, di)
 
     def _api_copy(self, src, dst):
-        s, d = self._resolve(src), self._resolve(dst)
+        s, d = self._resolve(src), self._unshare_parents(self._resolve(dst))
         if s.is_dir():
             self._copy_tree_safe(s, d)
         else:
@@ -923,13 +941,15 @@ class HandlerScript:
         return None
 
     def _api_move(self, src, dst):
-        s, d = self._resolve(src), self._resolve(dst)
+        s, d = self._unshare_parents(self._resolve(src)), self._unshare_parents(self._resolve(dst))
         d.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(s), str(d))
         return None
 
     def _api_remove(self, p, opts):
         path = self._resolve(p)
+        if self._is_managed(path):
+            self._unshare_parents(path)
         if not self._is_managed(path) and not opts.get('force'):
             raise HandlerError(
                 f"refusing to remove {path}: outside Janus-managed dirs "
@@ -941,7 +961,7 @@ class HandlerScript:
         return None
 
     def _api_symlink(self, target, link):
-        lnk = self._resolve(link)
+        lnk = self._unshare_parents(self._resolve(link))
         lnk.parent.mkdir(parents=True, exist_ok=True)
         if lnk.is_symlink() or lnk.exists():
             lnk.unlink()
