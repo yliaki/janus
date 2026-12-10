@@ -1,21 +1,24 @@
 // Tiny Tina's Wonderlands — Unreal Engine 4 (Gearbox's Borderlands 3
 // branch), Windows, Proton. Co-op goes through Gearbox's SHiFT / Epic
-// Online Services with a real Steam login. Tested 2026-12-09 (2 x
-// 1920x540, Janus input): both copies start and fill their tiles; the
-// first to sign in (EULA, Terms of Service, SHiFT name: all with the pad)
-// reaches the main menu, the second stays at "Signing in" for good: one
-// Steam/SHiFT account signs in only once. So Janus can't run two players
-// here; the game's own 2-player split screen is the way (one window, the
-// second controller presses Start). maxPlayers 1 until a way is found.
+// Online Services. On the real account only one copy signs in (the
+// second stayed at "Signing in" for good). Under Goldberg every copy signs
+// in offline as its own player and reaches the main menu (EULA, Terms of
+// Service and SHiFT name accepted with the pad), so each player can play
+// their own game. Co-op over LAN (Social -> LAN, RB) NOT WORKING YET
+// (2026-12-10): the copies list each other's game there, but joining
+// first joins a SHiFT "group", which needs the online service, and times
+// out ("Connection Error"). Next: find how the LAN join path can skip
+// the group step. The game's own 2-player split screen also works.
 Game.appid = 1286680;
 Game.name = "Tiny Tina's Wonderlands";
-Game.maxPlayers = 1;
+Game.maxPlayers = 4;
 Game.isolation = "full";
 Game.borderless = false;
-Game.goldberg = false;
+Game.goldberg = true;              // a Steam identity per player (sign-in)
 Game.exeName = "Wonderlands.exe";
 Game.launchMessage =
-  "Tiny Tina's Wonderlands signs in once per Steam account, so Janus runs " +
-  "one copy. For two players use the game's own split screen: the second " +
-  "controller presses Start in the game. First start: accept the EULA and " +
-  "Terms of Service (D-pad left, A) and submit your SHiFT name.";
+  "Every player plays their own game (playing together across the tiles " +
+  "doesn't work yet). For two players in one game use the game's own " +
+  "split screen: the second controller presses Start. First start: accept " +
+  "the EULA and Terms of Service (D-pad left, A) and submit your name.";
+Game.goldbergDisableLan = false;
