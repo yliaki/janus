@@ -156,6 +156,8 @@ function ensureMaster(ctx) {
 
   // 1. conversion patch
   Janus.extract(fetch(ctx, "steamTools"), `${mods}/steam_tools`);
+  // A handler installed from the hub has lost the file's executable bit.
+  Janus.run(["chmod", "+x", Janus.payloadPath("tools/hpatchz")]);
   const hp = Janus.run([Janus.payloadPath("tools/hpatchz"), "-f", ctx.installDir + "/",
                         `${mods}/steam_tools/patch_steam_inst.dat`, `${mods}/patched/`],
                        {timeout: 900});
