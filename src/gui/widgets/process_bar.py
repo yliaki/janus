@@ -43,7 +43,7 @@ class ProcessBar(QWidget):
             "  Alt+1 — release mouse cursor from the focused gamescope window\n"
             "  Alt+2 — stop all instances\n"
             "Controller: hold Start+Select on a playing pad to stop all\n"
-            "  (a bar appears after 2 s; let go before it fills to keep playing)"
+            "  (a bar appears after half a second; let go before it fills to keep playing)"
         )
         layout.addWidget(hotkey_hint)
 

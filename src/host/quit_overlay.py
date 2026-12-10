@@ -1,7 +1,7 @@
 """The "keep holding to quit" overlay (Start+Select held on a controller).
 
-The launcher (launcher_service.py) starts this hidden as soon as a player
-holds Start+Select, so it is ready when the hold reaches 2 s, and drives it
+The launcher (launcher_service.py) starts this hidden with the session's pad
+watcher, so it is ready when a Start+Select hold reaches 0.5 s, and drives it
 over stdin, one command per line:
 
     show <deadline> <seconds>   show, the bar fills until <deadline>

@@ -373,6 +373,9 @@ class LauncherService(QObject):
         if self._start_watch is None:
             self._start_watch = focus_pads.StartWatcher(
                 self._on_pad_start, on_combo=self._padQuitCombo.emit)
+            # Hidden until Start+Select is held: started now, it is up well
+            # within QUIT_ARM_S.
+            self._spawn_quit_overlay()
         node = self._pad_node(index)
         if node:
             self._start_watch.set_pad(index, node)
@@ -412,7 +415,7 @@ class LauncherService(QObject):
 
     # — Start+Select held: quit the games —
 
-    QUIT_ARM_S = 2.0      # held this long: the overlay shows
+    QUIT_ARM_S = 0.5      # held this long: the overlay shows
     QUIT_HOLD_S = 5.0     # then its bar fills for this long: the games stop
 
     def _on_quit_combo(self, key, down: bool):
@@ -425,7 +428,7 @@ class LauncherService(QObject):
             self._quit_holders.add(key)
             if first:
                 print(f'[launcher] P{key + 1} holds Start+Select', flush=True)
-                self._spawn_quit_overlay()      # ready (hidden) by the time it shows
+                self._spawn_quit_overlay()      # (if it died) started hidden
                 self._quit_arm.start(int(self.QUIT_ARM_S * 1000))
             return
         self._quit_holders.discard(key)
