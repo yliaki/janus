@@ -4,6 +4,7 @@
 // Sheet mirrors the tuned GUI config (goldberg hybrid, overlay + LAN on,
 // debug build for lobby detection). See NOTES.md.
 Game.appid = 1169040;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Necesse";
 Game.maxPlayers = 4;
 Game.launchMessage =

@@ -51,7 +51,7 @@
 // each pad drives only its own player. Not validated: a pad-only Connect
 // (the prompt was confirmed with keyboard/mouse), ship log sharing.
 Game.appid = 753640;
-Game.minimumJanusVersion = "1.0.2";
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Outer Wilds";
 Game.maxPlayers = 4;
 Game.exeName = "OuterWilds.exe";

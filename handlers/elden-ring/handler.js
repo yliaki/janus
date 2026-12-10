@@ -34,7 +34,7 @@
 // (sha256-checked) into ~/.local/share/janus/mods/1245620/ and copies it into
 // every instance's mirror, never into the Steam install.
 Game.appid = 1245620;
-Game.minimumJanusVersion = "1.0.2";
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "ELDEN RING";
 Game.maxPlayers = 4;
 Game.exeName = "eldenring.exe";

@@ -35,6 +35,7 @@
 //   rewrites all its prefs (seeded EulaVersionAccepted and GameVersion
 //   included, 2026-12-09), so each player accepts it once.
 Game.appid = 251570;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "7 Days to Die";
 Game.maxPlayers = 8;
 Game.isolation = "full";

@@ -38,6 +38,7 @@
 //   binary is a real copy in the mirror (beside the mirror's Goldberg lib)
 //   and is started directly. It needs SteamUtils011: gbe_fork 2026-09-27+.
 Game.appid = 427520;
+Game.minimumJanusVersion = "1.0.3";
 Game.mirrorCopyInstead = ["bin/x64_/factorio"];
 Game.name = "Factorio";
 Game.maxPlayers = 4;

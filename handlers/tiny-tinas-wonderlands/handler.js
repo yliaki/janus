@@ -18,6 +18,7 @@
 // Each player needs a character of their own first (New Game in their own
 // copy); the join then asks which one to bring.
 Game.appid = 1286680;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Tiny Tina's Wonderlands";
 Game.maxPlayers = 4;
 Game.isolation = "full";

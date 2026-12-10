@@ -21,6 +21,7 @@
 //   `secondary`: the owner keeps the real dir (client.ini backed up), the
 //   others get their profile's home.
 Game.appid = 322330;
+Game.minimumJanusVersion = "1.0.3";
 // Re-flow (dynamic players): the game follows a resized window.
 Game.resizeGame = "window";
 Game.name = "Don't Starve Together";

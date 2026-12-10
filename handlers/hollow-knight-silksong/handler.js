@@ -21,6 +21,7 @@
 //   player's ssmp/modsettings.json, with the player's name) or accept the
 //   host's Steam invite (Goldberg invites).
 Game.appid = 1030300;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Hollow Knight: Silksong";
 Game.maxPlayers = 4;
 Game.isolation = "full";

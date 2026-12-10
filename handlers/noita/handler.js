@@ -39,7 +39,7 @@
 // show in player 1's tile. The
 // first pad press after start can be lost: press again. NOTES.md "Noita".
 Game.appid = 881100;
-Game.minimumJanusVersion = "1.0.2";
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Noita";
 // Noita won't make its window less than 360 px tall: with a render scale
 // that made the gamescope smaller (40% of a 1920x540 tile = 768x216), its

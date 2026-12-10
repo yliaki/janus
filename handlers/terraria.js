@@ -20,6 +20,7 @@
 // - LAN: Host & Play listens on all interfaces, so "Join via IP" 127.0.0.1
 //   (port 7777) works from any instance without Steam.
 Game.appid = 105600;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Terraria";
 // Steam's Linux launch entry (appinfo.vdf config/launch, oslist=linux).
 Game.launchCommand = "./Terraria";

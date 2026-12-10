@@ -18,6 +18,7 @@
 // - isolation "full": every player has their own home (~/.config/Epic/
 //   KLETKA: settings, saves) and Goldberg identity.
 Game.appid = 1699480;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "KLETKA";
 Game.maxPlayers = 4;
 Game.isolation = "full";

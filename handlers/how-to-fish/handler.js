@@ -21,6 +21,7 @@
 // D3D12/ dir means Unity may pick D3D12; if it stutters under gamescope on
 // NVIDIA, add "-force-d3d11" to gameArgs (cf. RV There Yet?).
 Game.appid = 4001890;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "How to Fish";
 Game.launchMessage =
   "To play together: player 1 chooses Host Game, then a saved game (or a " +

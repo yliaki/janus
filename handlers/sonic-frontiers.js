@@ -8,6 +8,7 @@
 // drives its own game through the first-start notices. The picture is 16:9
 // (pillarboxed in a wide tile).
 Game.appid = 1237320;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Sonic Frontiers";
 Game.maxPlayers = 4;
 Game.isolation = "full";

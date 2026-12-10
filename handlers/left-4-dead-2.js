@@ -2,6 +2,7 @@
 // NEEDED; controller isolation happens at the evdev layer (NOTES.md).
 // Sheet mirrors the tuned GUI config; -w/-h come from the tile in play().
 Game.appid = 550;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Left 4 Dead 2";
 Game.maxPlayers = 4;
 // -novid: no intro movies. The "SetLocale failed" popup appears with or

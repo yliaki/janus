@@ -23,6 +23,7 @@
 // readable; the language list on the title screen runs a little off the
 // bottom at 1920x540.
 Game.appid = 2709570;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Supermarket Together";
 Game.maxPlayers = 4;
 Game.launchMessage =

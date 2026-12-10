@@ -36,7 +36,7 @@
 // pinned versions (sha256-checked) into ~/.local/share/janus/mods/3405340/
 // and copies them into every instance's mirror, never into the Steam install.
 Game.appid = 3405340;
-Game.minimumJanusVersion = "1.0.2";
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Megabonk";
 Game.maxPlayers = 4;
 Game.exeName = "Megabonk.exe";

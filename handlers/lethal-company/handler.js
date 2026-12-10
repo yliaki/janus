@@ -6,6 +6,7 @@
 // not reproduced with the invite flow. If it recurs, set goldbergDisableLan =
 // true and join via the in-game online lobby instead.
 Game.appid = 1966720;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Lethal Company";
 Game.maxPlayers = 4;
 Game.launchMessage =

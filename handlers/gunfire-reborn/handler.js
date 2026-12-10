@@ -32,6 +32,7 @@
 //     (JANUS_SCREEN_SIZE), setUnityResolution() seeds Unity's registry.
 //   NOTES.md "Gunfire Reborn: UI scale and tile size".
 Game.appid = 1217060;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Gunfire Reborn";
 Game.maxPlayers = 4;
 Game.exeName = "Gunfire Reborn.exe";

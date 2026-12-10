@@ -23,6 +23,7 @@
 //   which it finds <library>/steamapps/workshop (workshop mods), including in
 //   the Host & Play server process.
 Game.appid = 1281930;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "tModLoader";
 Game.launchCommand = "dotnet/dotnet tModLoader.dll";
 Game.mirrorCopyInstead = ["Libraries/steamworks.net.anycpu"];

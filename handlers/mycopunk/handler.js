@@ -25,6 +25,7 @@
 // turns it on after the config loads (Harmony postfix). Seen 2026-10-25 with
 // UI scale 2.0: the join failed with that message.
 Game.appid = 3247750;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Mycopunk";
 Game.maxPlayers = 4;
 Game.launchMessage =

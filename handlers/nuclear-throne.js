@@ -11,6 +11,7 @@
 // menu, CO-OP, settings, pause; Janus input, 2 x 1920x540). So the instances
 // can't play together: under Janus every player has their own run.
 Game.appid = 242680;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Nuclear Throne";
 Game.exeName = "nuclearthrone";
 Game.runtime = "scout";

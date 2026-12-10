@@ -16,6 +16,7 @@
 //   dies ("fcntl(3) for /tmp/source_engine_*.lock failed"); onStop removes
 //   stale ones.
 Game.appid = 440;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Team Fortress 2";
 Game.maxPlayers = 6;               // an MvM team
 Game.hostPlayer = 1;

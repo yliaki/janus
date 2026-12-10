@@ -25,6 +25,7 @@
 // swapped in place in the Goldberg mirror (real install untouched). Same idea
 // as the Thunderstore "Self Sufficient" mod. All instances must match.
 Game.appid = 2881650;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Content Warning";
 Game.maxPlayers = 4;
 Game.launchMessage =

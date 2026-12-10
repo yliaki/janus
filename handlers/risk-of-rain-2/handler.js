@@ -18,6 +18,7 @@
 // Input: Rewired over XInput/Windows.Gaming.Input under Wine; each instance
 // sees only its own Steam virtual pad (the hook), nothing game-specific.
 Game.appid = 632360;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Risk of Rain 2";
 Game.maxPlayers = 4;
 Game.exeName = "Risk of Rain 2.exe";

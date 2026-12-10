@@ -23,6 +23,7 @@
 // first start of fresh prefixes, player 2's window came up 32767x101 (black
 // tile); a restart fixed it.
 Game.appid = 1623730;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Palworld";
 Game.maxPlayers = 4;
 Game.isolation = "prefix";        // own Wine prefix, shared home -> Steam reachable

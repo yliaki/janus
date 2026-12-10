@@ -22,6 +22,7 @@
 // - The local dedicated server (app 896660) is not used: it would run on
 //   real Steam and reject the Goldberg players' tickets.
 Game.appid = 892970;
+Game.minimumJanusVersion = "1.0.3";
 // Re-flow (dynamic players): Unity follows a resized window (windowed, play()).
 Game.resizeGame = "window";
 Game.name = "Valheim";

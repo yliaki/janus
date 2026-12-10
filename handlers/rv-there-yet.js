@@ -5,8 +5,8 @@
 // The game has no Vulkan RHI of its own (-vulkan refuses to start). Wired pad
 // preferred (wireless Xbox pads renumber evdev on reconnect). Sheet mirrors
 // the tuned GUI config; -ResX/-ResY come from the tile in play().
-Game.minimumJanusVersion = "1.0.1";  // older Janus kept a saved -dx11 next to the
-                                     // renderer option's flag ("mutually exclusive")
+Game.minimumJanusVersion = "1.0.3";  // (1.0.1+: older Janus kept a saved -dx11 next to
+                                     // the renderer option's flag, "mutually exclusive")
 Game.appid = 3949040;
 Game.name = "RV There Yet?";
 Game.launchMessage =

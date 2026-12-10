@@ -45,7 +45,7 @@
 // once ENABLE_GAMESCOPE_WSI=0 (see play()). NOTES.md "Hollow Knight (367520):
 // HKMultiplayer on 1.5.12620".
 Game.appid = 367520;
-Game.minimumJanusVersion = "1.0.2";
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Hollow Knight";
 Game.maxPlayers = 4;               // the mod's limit
 Game.exeName = "hollow_knight.exe";

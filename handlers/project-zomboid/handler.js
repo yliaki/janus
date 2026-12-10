@@ -37,7 +37,7 @@
 // pads, both spawn in the same house and see each other move; each pad only
 // drives its own player.
 Game.appid = 108600;
-Game.minimumJanusVersion = "1.0.2";
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Project Zomboid";
 Game.maxPlayers = 8;
 Game.exeName = "projectzomboid.sh";

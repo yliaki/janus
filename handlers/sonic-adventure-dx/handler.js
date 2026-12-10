@@ -28,6 +28,7 @@
 // save file has a level completed) pick Co-op or Battle; each player
 // presses a button on their controller to join.
 Game.appid = 71250;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Sonic Adventure DX";
 Game.maxPlayers = 4;
 Game.isolation = "full";

@@ -17,6 +17,7 @@
 // the instance's Wine prefix instead; FSD/Saved is excluded from the mirror so
 // nothing can reach the real install. See NOTES.md "Deep Rock Galactic (548430)".
 Game.appid = 548430;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Deep Rock Galactic";
 Game.maxPlayers = 4;
 Game.launchMessage =

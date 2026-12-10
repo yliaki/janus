@@ -27,6 +27,7 @@
 //   unrealUiScale offers the Engine.ini UI options; UE4SS (unrealUiFit)
 //   crashes this game (NOTES.md "Unreal UI fit on other games").
 Game.appid = 427410;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Abiotic Factor";
 Game.maxPlayers = 6;
 Game.launchMessage =

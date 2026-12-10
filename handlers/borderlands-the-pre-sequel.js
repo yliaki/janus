@@ -16,6 +16,7 @@
 // lobby (2/4). Menus are 16:9 in the middle of a wide tile (as in BL2).
 // Re-validated 2026-12-09 (same flow, both in the shared character select).
 Game.appid = 261640;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Borderlands: The Pre-Sequel";
 Game.maxPlayers = 4;
 Game.launchMessage =

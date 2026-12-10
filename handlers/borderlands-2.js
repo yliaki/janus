@@ -36,6 +36,7 @@
 //   Through a symlinked binary or binaries/ dir both resolve to the REAL
 //   install and mirrorExclude does nothing, so both are real copies.
 Game.appid = 49520;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Borderlands 2";
 Game.maxPlayers = 4;
 Game.launchMessage =

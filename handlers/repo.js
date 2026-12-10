@@ -14,6 +14,7 @@
 // started the level together, each pad driving its own robot. The game
 // keeps a 16:9 picture: in a 32:9 half-screen tile it's pillarboxed.
 Game.appid = 3241660;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "R.E.P.O.";
 Game.maxPlayers = 4;
 Game.launchMessage =

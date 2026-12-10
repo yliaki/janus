@@ -26,6 +26,7 @@
 //   script sets STEAMOVERLAY=0 and keeps LD_PRELOAD. The overlay can't work
 //   here anyway (Goldberg, gamescope).
 Game.appid = 225840;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Sven Co-op";
 Game.maxPlayers = 8;
 Game.hostPlayer = 1;                 // the listen server

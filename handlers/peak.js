@@ -8,6 +8,7 @@
 // joining. Game.goldbergInvites does the gbe_fork setup; needs LAN
 // discovery ON (goldbergDisableLan = false). See NOTES.md.
 Game.appid = 3527290;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "PEAK";
 Game.maxPlayers = 4;
 Game.launchMessage =

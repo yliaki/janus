@@ -53,7 +53,7 @@
 // on-foot marker move live. Not validated: 3-4 players, long sessions,
 // in-game key mapping beyond menus and walking.
 Game.appid = 275850;
-Game.minimumJanusVersion = "1.0.2";
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "No Man's Sky";
 Game.maxPlayers = 4;
 Game.exeName = "NMS.exe";

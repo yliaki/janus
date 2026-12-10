@@ -24,6 +24,7 @@
 //   already running") only reaches processes of one wineserver = one
 //   prefix. Every isolation mode but "none" gives each player their own.
 Game.appid = 218620;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "PAYDAY 2";
 Game.maxPlayers = 4;
 Game.exeName = "PAYDAY2.exe";

@@ -24,6 +24,7 @@
 //   on the real ones (prefs.json backed up and restored), the others in their
 //   profile's home.
 Game.appid = 1621690;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "Core Keeper";
 Game.maxPlayers = 8;
 Game.launchMessage =

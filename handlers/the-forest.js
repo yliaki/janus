@@ -27,6 +27,7 @@
 // iosAppInBackgroundBehavior = 0, displayResolutionDialog = 1, then four
 // bools = 1 (found at 0x1120 in build 2026-11-01).
 Game.appid = 242760;
+Game.minimumJanusVersion = "1.0.3";
 Game.name = "The Forest";
 Game.maxPlayers = 8;
 Game.exeName = "TheForest.exe";
