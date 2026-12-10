@@ -20,14 +20,11 @@ Game.appid = 548430;
 Game.name = "Deep Rock Galactic";
 Game.maxPlayers = 4;
 Game.launchMessage =
-  "To play together: on the Space Rig, one player presses the Guide (Xbox) " +
-  "button on the controller (or C on a keyboard): that invites the others, " +
-  "who join automatically.";
-// DRG's "Invite friends" is the C key (on the Space Rig HUD and in the
-// menu); no pad button found for it. Guide (unused by the game) sends C in
-// the player's own tile; the game keeps the pad for everything else.
-Game.keyboardMouse = {leftStick: null, rightStick: null, keepPad: true,
-                      buttons: {guide: "c"}};
+  "To play together: on the Space Rig, one player opens the menu (Start) " +
+  "and presses Y (Invite friends); the others join automatically.";
+// The pad's own invite is Y in the Start menu (validated 2026-12-09:
+// player 2 joined). No Guide mapping: Guide can bring Steam to the front.
+
 Game.isolation = "full";
 // The Shipping exe directly: FSD.exe is UE's bootstrap stub that only
 // re-launches it (one more process between gamescope and the game).
