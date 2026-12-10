@@ -27,9 +27,11 @@ Game.steamInputFilter = false;
 Game.goldberg = true;
 Game.goldbergDisableLan = false;  // invites need the instances to see each other
 Game.goldbergInvites = true;      // Invite in the lobby pulls the others in
-// The Invite ("+" in the lobby panel) is mouse-only: no pad button reaches
-// the panel, +connect_lobby at start didn't join, and a click at a fixed
-// spot missed (the menu's UI size changes). 2026-12-09.
+// The Invite ("+" in the lobby panel) is mouse-only, so a small BepInEx
+// plugin (plugin/JanusRor2Invite.cs) runs the game's own invite command
+// for player 1 as soon as player 1's lobby exists (opening Multiplayer
+// makes one): the others join by themselves, no button needed.
+Game.bepinexPlugins = ["JanusRor2Invite.dll"];
 Game.oskEnabled = true;
 Game.unityUiScale = true;         // "UI scale" option (BepInEx)
 Game.resizeGame = "unity";        // re-flow: the plugin resizes it to its new tile
@@ -38,9 +40,9 @@ Game.gameArgs = "--disableCrossplay";
 // real copies per instance, not symlinks into the install.
 Game.mirrorCopyInstead = ["Risk of Rain 2_Data/Config"];
 Game.launchMessage =
-  "To play together: player 1 opens Multiplayer and clicks + under their " +
-  "name in the lobby panel (top right) with the mouse; the others join " +
-  "automatically. Then Create Multiplayer Game > Start Game.";
+  "To play together: player 1 opens Multiplayer; the others join player " +
+  "1's lobby by themselves after a few seconds. Then player 1: Create " +
+  "Multiplayer Game > Start Game.";
 
 Janus.addOption("importSave", {
   label: "Copy my save into",
@@ -215,6 +217,7 @@ function setUnityResolution(ctx) {
 }
 
 Game.play = function (ctx) {
+  if (ctx.instance === 1) ctx.env.JANUS_ROR2_HOST = "1";
   if (!ctx.winePrefix) Janus.error("Risk of Rain 2: no Wine prefix (expected a Proton launch).");
   seedSave(ctx);
   writeConfig(ctx);
