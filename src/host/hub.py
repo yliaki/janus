@@ -419,6 +419,8 @@ def _unpack_zip(data: bytes, dst: Path, key):
         target.parent.mkdir(parents=True, exist_ok=True)
         with zf.open(i) as src, open(target, 'wb') as out:
             shutil.copyfileobj(src, out)
+        if (i.external_attr >> 16) & 0o111:     # an executable stays one (a payload tool)
+            target.chmod(0o755)
 
 
 def install(game_id: int, version: Optional[dict] = None,
