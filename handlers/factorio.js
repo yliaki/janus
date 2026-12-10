@@ -31,19 +31,17 @@
 //   default server settings are Public + "verify user identity", which offline
 //   LAN names can't pass, hence the --server-settings file; the menu's Host
 //   dialog takes the same defaults from config.ini [multiplayer-lobby].
-// - BROKEN since Factorio 2.1 (2026-11), found 2026-12-09: bin/x64/factorio
-//   is now a wrapper script that execs bin/x64_/factorio, RUNPATH $ORIGIN,
-//   with Valve's libsteam_api.so beside it. Through the mirror's symlinks
-//   $ORIGIN is the real install: every instance runs on the real Steam
-//   account, same name, and the host refuses the others
-//   ("UserWithThatNameAlreadyInGame"). Running a real copy of x64_/factorio
-//   from the mirror does load Goldberg, but the vendored gbe_fork
-//   (2026-05-30) lacks SteamUtils011 and Factorio exits at start (code 73).
-//   gbe_fork release-2026_09_27 has SteamUtils011 (untested here).
+// - Factorio 2.1 (2026-11): bin/x64/factorio is a wrapper script that
+//   execs bin/x64_/factorio, RUNPATH $ORIGIN, with libsteam_api.so beside
+//   it. Through the mirror's symlinks $ORIGIN was the real install (real
+//   Steam account for everyone: "UserWithThatNameAlreadyInGame"). So the
+//   binary is a real copy in the mirror (beside the mirror's Goldberg lib)
+//   and is started directly. It needs SteamUtils011: gbe_fork 2026-09-27+.
 Game.appid = 427520;
+Game.mirrorCopyInstead = ["bin/x64_/factorio"];
 Game.name = "Factorio";
 Game.maxPlayers = 4;
-Game.launchCommand = "bin/x64/factorio";
+Game.launchCommand = "bin/x64_/factorio";   // not the bin/x64 wrapper script (see above)
 Game.runtime = "none";
 Game.isolation = "none";          // the handler separates instances itself
 Game.profileSaves = true;         // ...per player profile (ctx.saveRoot)
@@ -126,14 +124,16 @@ function playerName(ctx) {
 // The mirror's Goldberg lib/ dir: the player's identity + own "cloud" folder.
 Game.onMirrorReady = function (ctx) {
   const gse = `${profileDir(ctx, ctx.profile.id)}/goldberg`;
-  Janus.writeFile("lib/steam_settings/steam_appid.txt", "427520\n");
-  Janus.writeFile("lib/steam_settings/configs.user.ini",
+  for (const d of ["lib", "bin/x64_"]) {    // beside whichever lib loads
+  Janus.writeFile(`${d}/steam_settings/steam_appid.txt`, "427520\n");
+  Janus.writeFile(`${d}/steam_settings/configs.user.ini`,
     "[user::general]\n" +
     `account_name=${playerName(ctx)}\n` +
     `account_steamid=${ctx.profile.steamId}\n` +
     "language=english\n" +
     "[user::saves]\n" +
     `saves_folder_name=${gse.slice((ctx.home + "/.local/share/").length)}\n`);
+  }
 };
 
 function gameVersion(ctx) {

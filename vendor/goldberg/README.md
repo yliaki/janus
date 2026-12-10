@@ -34,12 +34,16 @@ under global settings, `Game.goldbergDebug` in a handler, or CLI `--goldberg-deb
 
 ## Vendored versions
 
-Matched by sha256 against the release archives (2026-10-16):
+Matched by sha256 against the release archives (2026-12-10):
 
 | Files | gbe_fork release |
 |---|---|
-| `regular/` (all four) | [release-2026_01_19](https://github.com/Detanup01/gbe_fork/releases/tag/release-2026_01_19) |
-| `debug/` (all four) | [release-2026_05_16](https://github.com/Detanup01/gbe_fork/releases/tag/release-2026_05_16) |
+| `regular/` (all four) | [release-2026_09_27](https://github.com/Detanup01/gbe_fork/releases/tag/release-2026_09_27) (Windows: `emu-win-release-vs26.7z`) |
+| `debug/` (all four) | [release-2026_09_27](https://github.com/Detanup01/gbe_fork/releases/tag/release-2026_09_27) (Windows: `emu-win-debug-vs26.7z`) |
+
+Updated 2026-12-10 for Factorio 2.1 (needs `SteamUtils011`); regression-checked
+Borderlands 2 (32-bit native), Left 4 Dead 2 (32-bit native, server join) and
+Deep Rock Galactic (Proton, invite).
 | `handlers/payday-2/payload/coldclient/` | [release-2026_05_30](https://github.com/Detanup01/gbe_fork/releases/tag/release-2026_05_30) |
 
 The LGPL source reference for each is the repository at that tag
