@@ -104,6 +104,9 @@ outside Steam, by their Janus id (`minecraft`).
 - **Start** on a playing controller brings the game windows back to the front
   after an accidental Alt+Tab.
 - **L3 + R3** opens an on-screen keyboard (if it's enabled for the session).
+- **Hold Start + Select** (Back / View) on a playing controller to quit: after
+  2 seconds a "keep holding" bar appears, and when it fills (5 more seconds)
+  all games stop. Let go before then to carry on playing.
 - **Alt+1** releases the mouse from a game window; **Alt+2** stops all games.
 
 ## Controllers

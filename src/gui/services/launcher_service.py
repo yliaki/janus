@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThread, Qt, Signal, Slot
+from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal, Slot
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / 'host'))
 from steam import launch_steam_game, goldberg_mirror_dir
@@ -260,6 +260,7 @@ class LauncherService(QObject):
     instanceError = Signal(int, str)      # index, error_message
     allFinished = Signal()
     stopRequested = Signal()              # global Alt+2 hotkey
+    _padQuitCombo = Signal(object, bool)  # watcher thread: pad key, Start+Select held
     lobbyDetected = Signal(int, str)      # instance_index, lobby_id
     scriptMessage = Signal(str, str, object)  # level, text, done() callback
     # Dynamic players: the tiles moved (a player left or joined).
@@ -274,6 +275,18 @@ class LauncherService(QObject):
         self._running_count = 0
         self._focus_release_thread = None
         self.stopRequested.connect(self.stop_all, Qt.QueuedConnection)
+        # Start+Select held on a playing pad: QUIT_ARM_S, then the overlay
+        # (quit_overlay.py) fills for QUIT_HOLD_S, then every game stops.
+        self._padQuitCombo.connect(self._on_quit_combo, Qt.QueuedConnection)
+        self._quit_holders: set = set()
+        self._quit_overlay = None             # quit_overlay.py Popen
+        self._quit_shown = False
+        self._quit_arm = QTimer(self)
+        self._quit_arm.setSingleShot(True)
+        self._quit_arm.timeout.connect(self._quit_show)
+        self._quit_fire = QTimer(self)
+        self._quit_fire.setSingleShot(True)
+        self._quit_fire.timeout.connect(self._quit_now)
         # KWin Wayland "Path A" session (scale/panel/rules).
         self._wsession = None
         self._pad_matcher = None
@@ -358,7 +371,8 @@ class LauncherService(QObject):
 
     def _watch_pad(self, index: int):
         if self._start_watch is None:
-            self._start_watch = focus_pads.StartWatcher(self._on_pad_start)
+            self._start_watch = focus_pads.StartWatcher(
+                self._on_pad_start, on_combo=self._padQuitCombo.emit)
         node = self._pad_node(index)
         if node:
             self._start_watch.set_pad(index, node)
@@ -393,6 +407,96 @@ class LauncherService(QObject):
         if self._start_watch is not None:
             self._start_watch.stop()
             self._start_watch = None
+        self._quit_reset()
+        self._stop_quit_overlay()
+
+    # — Start+Select held: quit the games —
+
+    QUIT_ARM_S = 2.0      # held this long: the overlay shows
+    QUIT_HOLD_S = 5.0     # then its bar fills for this long: the games stop
+
+    def _on_quit_combo(self, key, down: bool):
+        if key is None:
+            return
+        if down:
+            if self._running_count <= 0:
+                return
+            first = not self._quit_holders
+            self._quit_holders.add(key)
+            if first:
+                print(f'[launcher] P{key + 1} holds Start+Select', flush=True)
+                self._spawn_quit_overlay()      # ready (hidden) by the time it shows
+                self._quit_arm.start(int(self.QUIT_ARM_S * 1000))
+            return
+        self._quit_holders.discard(key)
+        if self._quit_holders:
+            return
+        was_shown = self._quit_shown
+        self._quit_reset()
+        if was_shown:
+            print('[launcher] Start+Select let go: back to the games', flush=True)
+            focus_pads.refocus_tiles(f'janus-p{key + 1}')
+
+    def _quit_show(self):
+        if not self._quit_holders:
+            return
+        self._quit_shown = True
+        self._overlay_cmd(f'show {time.monotonic() + self.QUIT_HOLD_S:.3f} {self.QUIT_HOLD_S}')
+        self._quit_fire.start(int(self.QUIT_HOLD_S * 1000))
+
+    def _quit_now(self):
+        if not self._quit_holders:
+            return
+        print('[launcher] Start+Select held: stopping the games', flush=True)
+        self._quit_reset()
+        self.stop_all()
+        self.allFinished.emit()
+
+    def _quit_reset(self):
+        """No hold in progress: timers off, overlay hidden."""
+        self._quit_holders.clear()
+        self._quit_arm.stop()
+        self._quit_fire.stop()
+        if self._quit_shown:
+            self._overlay_cmd('hide')
+        self._quit_shown = False
+
+    def _spawn_quit_overlay(self):
+        if self._quit_overlay is not None and self._quit_overlay.poll() is None:
+            return
+        if ws.is_nested():
+            # X11-only, like the OSK: the hold still quits, without the bar.
+            return
+        try:
+            self._quit_overlay = subprocess.Popen(
+                [sys.executable, '-m', 'src.host.quit_overlay'],
+                cwd=str(Path(__file__).parent.parent.parent.parent),
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            print(f'[launcher] quit overlay: {e}', flush=True)
+            self._quit_overlay = None
+
+    def _overlay_cmd(self, line: str):
+        p = self._quit_overlay
+        if p is None or p.poll() is not None or p.stdin is None:
+            return
+        try:
+            p.stdin.write((line + '\n').encode())
+            p.stdin.flush()
+        except OSError:
+            pass
+
+    def _stop_quit_overlay(self):
+        p, self._quit_overlay = self._quit_overlay, None
+        if p is None:
+            return
+        try:
+            if p.stdin is not None:
+                p.stdin.close()     # it exits on EOF
+            p.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            p.kill()
 
     def _start_keeper(self, index: int, pid: int):
         if getattr(self, '_resize_mode', None) != 'window' or index in self._keepers:

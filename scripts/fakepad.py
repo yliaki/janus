@@ -18,7 +18,8 @@ from the real pads plugged in), then reads commands from FIFO, one per line:
     dpad <pad#> up|down|left|right
     stick <pad#> l|r <x> <y> <sec>   tilt a stick (x,y in -1..1, y down = +1) for sec
     trigger <pad#> lt|rt [sec]
-    chord <pad#> <button> <button> ...   hold them together (OSK: chord 0 l3 r3)
+    chord <pad#> <button> <button> ... [sec]   hold them together (OSK: chord 0 l3 r3;
+                                 quit the games: chord 0 start back 8)
     unplug <pad#>                remove the pad (as pulling its cable)
     plug <pad#> [NAME:VID:PID]   create it again (a new event/js node) on the same fake USB
                                  port, as itself or as another model (a pad switching mode)
@@ -184,7 +185,10 @@ def main():
                     elif w[0] == 'dpad':
                         dpad(fd, w[2])
                     elif w[0] == 'chord':
-                        chord(fd, w[2:])
+                        try:
+                            chord(fd, w[2:-1], float(w[-1]))
+                        except ValueError:
+                            chord(fd, w[2:])
                     elif w[0] == 'stick':
                         cx, cy = (0, 1) if w[2] == 'l' else (3, 4)
                         emit(fd, EV_ABS, cx, int(float(w[3]) * 32767))

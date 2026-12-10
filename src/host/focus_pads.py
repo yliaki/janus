@@ -9,6 +9,9 @@ active window, Start does nothing here (it is only the game's Start).
 The session's pads are read through evdev without grabbing them: in Janus
 input each player's virtual Xbox pad (padd.py), in Steam Input mode the
 physical pad. The press still reaches the game (usually its pause menu).
+
+The same watcher reports Start+Select held together (on_combo), which the
+launcher turns into "hold to quit the games" (quit_overlay.py).
 """
 
 import os
@@ -16,9 +19,11 @@ import select
 import struct
 import threading
 import time
-from typing import Callable, Dict
+from typing import Callable, Dict, Optional
 
+BTN_SELECT = 0x13a
 BTN_START = 0x13b
+_COMBO = {BTN_START, BTN_SELECT}
 EV_KEY = 1
 _EVENT = struct.Struct('llHHi')
 
@@ -57,10 +62,15 @@ def refocus_tiles(wmclass: str) -> bool:
 
 class StartWatcher:
     """Watches the session's pads for Start; calls on_start(key) for the pad
-    registered under *key*. Pads come and go with set_pad()/remove_pad()."""
+    registered under *key*, and on_combo(key, down) when that pad starts or
+    stops holding Start+Select together. Pads come and go with
+    set_pad()/remove_pad()."""
 
-    def __init__(self, on_start: Callable[[object], None]):
+    def __init__(self, on_start: Callable[[object], None],
+                 on_combo: Optional[Callable[[object, bool], None]] = None):
         self.on_start = on_start
+        self.on_combo = on_combo
+        self._held: Dict[int, set] = {}          # fd -> held combo buttons
         self._pads: Dict[object, str] = {}       # key -> /dev/input/eventN
         self._fds: Dict[int, object] = {}        # open fd -> key
         self._lock = threading.Lock()
@@ -86,8 +96,7 @@ class StartWatcher:
             want = dict(self._pads)
         for fd, key in list(self._fds.items()):
             if want.get(key) is None:
-                os.close(fd)
-                del self._fds[fd]
+                self._drop(fd)
         open_keys = set(self._fds.values())
         for key, node in want.items():
             if key in open_keys or not node:
@@ -97,6 +106,31 @@ class StartWatcher:
             except OSError:
                 continue                  # not there yet / no access: next time
             self._fds[fd] = key
+
+    def _drop(self, fd: int):
+        """Close *fd*; a combo it was holding ends."""
+        self._set_held(fd, set())
+        self._held.pop(fd, None)
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        self._fds.pop(fd, None)
+
+    def _combo_event(self, fd: int, code: int, down: bool):
+        held = set(self._held.get(fd, ()))
+        (held.add if down else held.discard)(code)
+        self._set_held(fd, held)
+
+    def _set_held(self, fd: int, held: set):
+        was = self._held.get(fd, set()) >= _COMBO
+        self._held[fd] = held
+        now = held >= _COMBO
+        if was != now and self.on_combo is not None:
+            try:
+                self.on_combo(self._fds.get(fd), now)
+            except Exception as e:  # noqa: BLE001
+                print(f'[janus] Start+Select watcher: {e}', flush=True)
 
     def _run(self):
         next_sync = 0.0
@@ -118,11 +152,12 @@ class StartWatcher:
                 except BlockingIOError:
                     continue
                 except OSError:               # pad gone: reopened by _sync if it's back
-                    os.close(fd)
-                    self._fds.pop(fd, None)
+                    self._drop(fd)
                     continue
                 for off in range(0, len(data) - _EVENT.size + 1, _EVENT.size):
                     _, _, t, code, val = _EVENT.unpack_from(data, off)
+                    if t == EV_KEY and code in _COMBO and val in (0, 1):
+                        self._combo_event(fd, code, val == 1)
                     if t == EV_KEY and code == BTN_START and val == 1:
                         now = time.monotonic()
                         if now - self._last > 1.0:
@@ -132,5 +167,4 @@ class StartWatcher:
                             except Exception as e:  # noqa: BLE001
                                 print(f'[janus] Start watcher: {e}', flush=True)
         for fd in list(self._fds):
-            os.close(fd)
-        self._fds.clear()
+            self._drop(fd)
