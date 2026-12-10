@@ -1,0 +1,55 @@
+diff --git a/dirDiffPatch/dir_patch/dir_patch.c b/dirDiffPatch/dir_patch/dir_patch.c
+index 475598b..9e57f76 100644
+--- a/dirDiffPatch/dir_patch/dir_patch.c
++++ b/dirDiffPatch/dir_patch/dir_patch.c
+@@ -690,11 +690,50 @@ const char* TDirPatcher_getOldPathByNewPath(const TDirPatcher* self,const char*
+     return out_pathBuf;
+ }
+ 
++#ifndef _WIN32
++#include <dirent.h>
++#include <strings.h>
++#include <sys/stat.h>
++/* Janus: patches made on Windows name files in another letter case than a
++   case-sensitive Linux install (SADX Steam: VOICE_JP/WMA vs voice_jp/wma).
++   Fix each path component after the root in place (same length). */
++static void _janus_case_fix(char* path,size_t rootLen){
++    struct stat st;
++    char* p=path+rootLen;
++    if (stat(path,&st)==0) return;
++    while (*p){
++        char* e=p; char save; DIR* d;
++        while (*e && *e!='/') ++e;
++        save=*e; *e=0;
++        if (stat(path,&st)!=0){
++            char* slash=p-1;
++            *slash=0;
++            d=opendir(path[0]?path:"/");
++            *slash='/';
++            if (d){
++                struct dirent* de;
++                while ((de=readdir(d))){
++                    if (strcasecmp(de->d_name,p)==0 && strlen(de->d_name)==strlen(p)){
++                        memcpy(p,de->d_name,strlen(p)); break; }
++                }
++                closedir(d);
++            }
++        }
++        *e=save;
++        if (!save) break;
++        p=e+1;
++    }
++}
++#endif
++
+ const char* TDirPatcher_getOldPathByIndex(const TDirPatcher* self,size_t oldPathIndex,
+                                           char* out_pathBuf,char* out_pathBufEnd){
+     assert(oldPathIndex<self->dirDiffHead.oldPathCount);
+     if (!setPathWithRoot(out_pathBuf,out_pathBufEnd,self->_oldRootDir,self->_oldRootDir_len,
+                          self->oldUtf8PathList[oldPathIndex])) return 0; //error
++#ifndef _WIN32
++    _janus_case_fix(out_pathBuf,self->_oldRootDir_len);
++#endif
+     return out_pathBuf;
+ }
+ 

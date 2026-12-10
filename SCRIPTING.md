@@ -166,6 +166,8 @@ Unknown non-function keys get a load-time typo warning but are preserved
 | `Game.steamStubExes` | [str] | per-instance mirror | Install-relative `.exe`s wrapped in **SteamStub DRM** (PE section `.bind`, check with `scripts/pe_sections.py`), which otherwise relaunch the game through real Steam. Janus unpacks each with the vendored Steamless (under a Proton's Wine; first time ~1 min) into `~/.local/share/janus/steamless/<appid>/`, redone when the original changes, and the per-instance mirror (made even without Goldberg) gets the unpacked copy at the original's path. The Steam install is never written. An exe that's no longer wrapped is used as is; a failed unpack aborts the launch. `src/host/steamstub.py`. |
 | `Game.mirrorCopyInstead` | [str] | goldberg mirror | Install-dir-relative paths **copied** into the mirror instead of symlinked (games that write inside their install dir). steam_api files inside a copied tree are NOT goldberg-replaced. |
 | `Game.mirrorExclude` | [str] | goldberg mirror | Paths omitted from the mirror entirely. |
+| `Game.mirror` | bool | per-instance mirror | Make the per-instance mirror even without Goldberg/SteamStub, so `onMirrorReady` can build the game folder (`ctx.gameDir`) itself (SADX links a converted install there). |
+| `Game.localMultiplayer` | bool | session layout | **One** game instance for all players (games with their own split screen, or a mod that adds one). Janus collapses the players' tiles on one monitor into their bounding box, starts one instance there and gives it every player's virtual pad in player order (`src/host/local_multiplayer.py`). `ctx.numPlayers` stays the player count. |
 | `Game.staggerSeconds` | num | instance stagger | `steam-split` delay between instance launches (default 3.0). |
 | `Game.extraEnv` | {k:v} | spawn env | Applied unless the variable is already in the user's environment (GUI Extra env included). |
 | `Game.sideBySideFirst` | bool | default split | Both GUIs offer **top and bottom** before side by side (desktop split button; Big Picture's first 2- and 3-player layout = the default). `true` = side by side first, for games whose UI suits tall tiles. A layout the user picked is remembered either way. |
@@ -347,8 +349,12 @@ network calls are refused at load time, like the mutating ones):
   (or restarted if the server ignores it); network errors, HTTP 5xx/408/429
   and a hash mismatch are retried, then it throws with the reason. HTTP 4xx
   throws at once. Reports progress every 5 % (`Downloading <label>: 40%`).
-- `Janus.extract(archive, dst)` — unpack a `.tar.*`/`.tgz`/`.zip` into `dst`;
-  refuses entries and symlinks that would land outside `dst`.
+- `Janus.extract(archive, dst)` — unpack a `.tar.*`/`.tgz`/`.zip`/`.7z` into
+  `dst`; refuses entries and symlinks that would land outside `dst`. `.7z`
+  needs `7z`/`7za`/`7zr` or `bsdtar` on the host.
+- `Janus.payloadPath(rel)` — absolute path of `rel` inside the handler's
+  payload directory (for tools a handler ships and runs with `Janus.run`);
+  refuses paths outside it.
 
 ## 8. File editing vs. pressure-vessel visibility
 

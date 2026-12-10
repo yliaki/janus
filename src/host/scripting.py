@@ -248,7 +248,7 @@ KNOWN_SHEET_FIELDS = {
     'bepinexPlugins',
     'unrealUiScale', 'unrealUiFit', 'sideBySideFirst',
     'reflow', 'lateJoin', 'resizeGame', 'keyboardMouse', 'uiScaleDefault',
-    'minRenderHeight', 'oskFocusClicks', 'unityRunInBackground',
+    'minRenderHeight', 'oskFocusClicks', 'localMultiplayer', 'mirror', 'unityRunInBackground',
     'hostPlayer', 'hostNote',
 }
 
@@ -316,6 +316,7 @@ globalThis.Janus = {
     remove: (p, opts) => __h('remove', [p, opts || {}]),
     symlink: (target, link) => __h('symlink', [target, link]),
     deployPayload: (dst) => __h('deployPayload', [dst]),
+    payloadPath: (rel) => __h('payloadPath', [rel === undefined ? '' : rel]),
     binaryPatch: (p, findHex, replaceHex) => __h('binaryPatch', [p, findHex, replaceHex]),
     backup: (p) => __h('backup', [p]),
 
@@ -947,6 +948,17 @@ class HandlerScript:
         lnk.symlink_to(self._resolve(target))
         return None
 
+    def _api_payloadPath(self, rel=''):
+        """Absolute path of *rel* inside the handler's payload dir (a tool
+        the handler ships, e.g. payload/hpatchz), or of the dir itself."""
+        base = payload_dir_for(self.script_path)
+        p = (base / str(rel or '')).resolve()
+        try:
+            p.relative_to(base.resolve())
+        except ValueError:
+            raise HandlerError(f"payloadPath: {rel} is outside the payload dir")
+        return str(p)
+
     def _api_deployPayload(self, dst):
         payload = payload_dir_for(self.script_path)
         if not payload.is_dir():
@@ -1190,6 +1202,32 @@ class HandlerScript:
         finally:
             tmp.unlink(missing_ok=True)
 
+    def _extract_7z(self, src, dest, inside):
+        """.7z through the system's 7z / 7za / 7zr / bsdtar (libarchive;
+        part of SteamOS). Listed first, refusing unsafe paths."""
+        import shutil as _sh
+        import subprocess as _sp
+        tool = next((t for t in ('7z', '7za', '7zr', 'bsdtar') if _sh.which(t)), None)
+        if tool is None:
+            raise HandlerError("unpacking a .7z archive needs 7-Zip (7z) or bsdtar; "
+                               "install p7zip (7zip) or libarchive")
+        if tool == 'bsdtar':
+            names = _sp.run([tool, '-tf', str(src)], capture_output=True, text=True).stdout.split('\n')
+        else:
+            out = _sp.run([tool, 'l', '-slt', str(src)], capture_output=True, text=True).stdout
+            names = [l[7:] for l in out.split('\n') if l.startswith('Path = ')][1:]
+        for n in names:
+            if n and (n.startswith('/') or not inside(dest / n)):
+                raise HandlerError(f"unsafe path in {src.name}: {n}")
+        if tool == 'bsdtar':
+            cmd = [tool, '-xf', str(src), '-C', str(dest)]
+        else:
+            cmd = [tool, 'x', '-y', f'-o{dest}', str(src)]
+        r = _sp.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise HandlerError(f"{tool} failed on {src.name}: {(r.stderr or r.stdout)[-500:]}")
+        return str(dest)
+
     def _api_extract(self, archive, dst):
         """Unpack a .tar.gz/.tar.xz/.tgz or .zip into *dst*. Refuses entries
         (and symlinks) that would land outside *dst*."""
@@ -1206,6 +1244,8 @@ class HandlerScript:
             except ValueError:
                 return False
 
+        if src.suffix.lower() == '.7z' or src.read_bytes()[:6] == b"7z\xbc\xaf'\x1c":
+            return self._extract_7z(src, dest, inside)
         if zipfile.is_zipfile(src):
             with zipfile.ZipFile(src) as z:
                 for name in z.namelist():

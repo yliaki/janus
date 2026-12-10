@@ -143,7 +143,19 @@ def launch_split_session(
 
     controllers = list_controllers()
     ctrl_by_index = {c.index: c for c in controllers}
-    for t in tiles:
+    # Game.localMultiplayer: one game copy over every tile, with every pad
+    # (local_multiplayer.py). The pad daemon still serves all players.
+    all_tiles = list(tiles)
+    local_multi = bool(script is not None and script.get('localMultiplayer')
+                       and len(tiles) > 1)
+    if local_multi:
+        import local_multiplayer
+        from dataclasses import replace as _dc_replace
+        x, y, w, h = local_multiplayer.bounding_tile([(t.x, t.y, t.w, t.h) for t in tiles])
+        tiles = [_dc_replace(tiles[0], x=x, y=y, w=w, h=h)]
+        print(f"[janus] Local multiplayer: one game for {len(all_tiles)} players, "
+              f"{w}x{h}+{x}+{y}, with every player's controller", flush=True)
+    for t in all_tiles:
         if t.controller not in ctrl_by_index:
             avail = ', '.join(str(c.index) for c in controllers) or '(none)'
             raise RuntimeError(
@@ -183,7 +195,7 @@ def launch_split_session(
             # One virtual Xbox pad per player (padd.py); each instance sees
             # only its own (private /dev).
             daemon = im.start_daemon(
-                appid, [(i + 1, t.controller) for i, t in enumerate(tiles)], verbose)
+                appid, [(i + 1, t.controller) for i, t in enumerate(all_tiles)], verbose)
         with ws.WaylandSession(rule_tiles, scale_outputs=[target.name],
                                keep_above=keep_above):
             # Let kscreen apply the scale change before gamescope queries the output.
@@ -259,10 +271,13 @@ def launch_split_session(
                         script=script,
                         script_ctx={'width': rw, 'height': rh,
                                     'posX': t.x, 'posY': t.y,
-                                    'numPlayers': len(tiles),
+                                    'numPlayers': len(all_tiles),
                                     'players': players},
                         profile=session_profiles[i].id,
-                        input_nodes=daemon.nodes[i + 1] if daemon else None,
+                        input_nodes=(None if not daemon
+                                     else local_multiplayer.merged_nodes(
+                                         range(1, len(all_tiles) + 1), daemon.nodes)
+                                     if local_multi else daemon.nodes[i + 1]),
                         fps_limit=fps_limit,
                         )
                     except Exception:

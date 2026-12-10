@@ -2242,7 +2242,8 @@ def launch_steam_game(
     tile = ((script_ctx or {}).get('width'), (script_ctx or {}).get('height'))
     use_mirror = (goldberg_enabled or bepinex.needed(script, tile)
                   or unreal.mod_needed(script, tile)
-                  or bool(script and script.get('steamStubExes')))
+                  or bool(script and script.get('steamStubExes'))
+                  or bool(script and script.get('mirror')))
     if use_mirror:
         if goldberg_enabled:
             gb_dir = goldberg_dir(goldberg_debug)

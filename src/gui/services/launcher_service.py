@@ -450,6 +450,14 @@ class LauncherService(QObject):
             except PadDaemonError as e:
                 raise ValueError(f"Janus input couldn't start: {e}") from e
             input_nodes = self._pad_daemon.nodes
+        # Game.localMultiplayer: the game has its own split screen. One copy
+        # (player 1's profile) runs across every player's tiles and gets
+        # every player's pad, in player order (local_multiplayer.py).
+        if script is not None and script.get('localMultiplayer') and len(instances_config) > 1:
+            import local_multiplayer
+            instances_config, input_nodes = local_multiplayer.collapse(
+                instances_config, input_nodes)
+            session_profiles = session_profiles[:1]
         # Steam applies the game's Steam Input layout whatever has focus
         # (steam_input.force_layout); released in _restore_panel().
         steam_input.force_layout(appid, script)
