@@ -9,7 +9,7 @@ keeps its own licence; bundling it with Janus doesn't change that.
 
 | Component | Where in Janus | Licence | Licence text | Source |
 |---|---|---|---|---|
-| [gbe_fork](https://github.com/Detanup01/gbe_fork) (Goldberg Steam Emulator) | `vendor/goldberg/` | LGPL-3.0 | [LGPL-3.0.txt](LGPL-3.0.txt) + [GPL-3.0.txt](GPL-3.0.txt) | regular: [release-2026_01_19](https://github.com/Detanup01/gbe_fork/releases/tag/release-2026_01_19), debug: [release-2026_05_16](https://github.com/Detanup01/gbe_fork/releases/tag/release-2026_05_16) |
+| [gbe_fork](https://github.com/Detanup01/gbe_fork) (Goldberg Steam Emulator) | `vendor/goldberg/` | LGPL-3.0 | [LGPL-3.0.txt](LGPL-3.0.txt) + [GPL-3.0.txt](GPL-3.0.txt) | regular and debug: [release-2026_09_27](https://github.com/Detanup01/gbe_fork/releases/tag/release-2026_09_27) |
 | gbe_fork ColdClientLoader + steamclient64 | `handlers/payday-2/payload/coldclient/` | LGPL-3.0 | same | [release-2026_05_30](https://github.com/Detanup01/gbe_fork/releases/tag/release-2026_05_30) (`steamclient_experimental/`) |
 | Libraries inside gbe_fork (curl, mbedtls, protobuf, zlib, nlohmann json, ...) | inside the gbe_fork binaries | various | [gbe_fork-CREDITS.md](gbe_fork-CREDITS.md) (identical in all three releases) | links in that file |
 | [Steamless](https://github.com/atom0s/Steamless) 3.1.0.5 | `vendor/steamless/` | CC BY-NC-ND 4.0 (non-commercial, no derivatives) | [Steamless-LICENSE.txt](Steamless-LICENSE.txt) | https://github.com/atom0s/Steamless |
@@ -32,5 +32,5 @@ of the same projects.
 
 **gbe_fork versions** (matched by sha256 against the release archives
 `emu-{linux,win}-{release,debug}`): `vendor/goldberg/regular/` is
-release-2026_01_19, `vendor/goldberg/debug/` is release-2026_05_16, the PAYDAY 2
+release-2026_09_27, `vendor/goldberg/debug/` is release-2026_09_27, the PAYDAY 2
 payload is release-2026_05_30. The source of each is the repository at that tag.
