@@ -1,0 +1,16 @@
+<?xml version="1.0" ?>
+<pad_config guid="00000000-0000-0000-0000-000000000000">
+    <player_0>
+        <BTN_START type="5" index="28" dir="0" />
+        <BTN_UP type="5" index="200" dir="0" />
+        <BTN_DOWN type="5" index="208" dir="0" />
+        <BTN_LEFT type="5" index="203" dir="0" />
+        <BTN_RIGHT type="5" index="205" dir="0" />
+        <BTN_A type="5" index="31" dir="0" />
+        <BTN_B type="5" index="32" dir="0" />
+        <BTN_X type="5" index="30" dir="0" />
+        <BTN_Y type="5" index="17" dir="0" />
+        <BTN_LS type="5" index="16" dir="0" />
+        <BTN_RS type="5" index="18" dir="0" />
+    </player_0>
+</pad_config>
