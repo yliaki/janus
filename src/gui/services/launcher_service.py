@@ -453,6 +453,7 @@ class LauncherService(QObject):
         # Game.localMultiplayer: the game has its own split screen. One copy
         # (player 1's profile) runs across every player's tiles and gets
         # every player's pad, in player order (local_multiplayer.py).
+        num_players = len(instances_config)  # before localMultiplayer merges them
         if script is not None and script.get('localMultiplayer') and len(instances_config) > 1:
             import local_multiplayer
             instances_config, input_nodes = local_multiplayer.collapse(
@@ -538,7 +539,7 @@ class LauncherService(QObject):
             goldberg_no_overlay=goldberg_no_overlay,
             goldberg_disable_lan=goldberg_disable_lan,
             goldberg_debug=goldberg_debug,
-            num_players=len(instances_config),
+            num_players=num_players,
             exe_name=exe_name or None,
             launch_command=launch_command or None,
             instances_config=instances_config,
