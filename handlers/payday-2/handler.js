@@ -5,7 +5,7 @@
 //   steam_api64.dll fails that ("Installation corrupted. Please verify your
 //   game files or reinstall."), and so does a folder without Valve's DLL.
 //   So the game keeps Valve's steam_api64.dll (mirrorCopyInstead) and the
-//   emulator comes in one level lower: gbe_fork's ColdClientLoader (payload,
+//   emulator comes in one level lower: gbe_fork's ColdClientLoader (downloaded,
 //   from the same gbe_fork release-2026_05_30 as vendor/goldberg) starts the
 //   game with its emulated steamclient64.dll as the Steam client. Same
 //   emulator, same per-profile identity (GSE Saves/settings in the prefix),
@@ -64,12 +64,39 @@ const GBE_REL = "users/steamuser/Janus/payday2-gbe";
 const gbeDir = ctx => `${ctx.winePrefix}/drive_c/${GBE_REL}`;
 const winPath = p => "Z:" + p.replace(/\//g, "\\");
 
+// ColdClientLoader + steamclient64.dll: gbe_fork release-2026_05_30
+// (emu-win-release.7z, release/steamclient_experimental/, LGPL-3.0), downloaded
+// once (sha256-pinned) into Janus's data dir and shared with the other
+// handlers that use it, instead of 22 MB in the handler's zip.
+const GBE_URL = "https://github.com/Detanup01/gbe_fork/releases/download/release-2026_05_30/emu-win-release.7z";
+const GBE_SHA256 = "38d0ce822f78f5b22dd28d948f4b1c98bc65f5fc3a850b7775286743a60e3516";
+const GBE_FILES = ["steamclient64.dll", "steamclient_loader_x64.exe"];
+
+function coldClientFiles(ctx) {
+  const base = ctx.profilesDir.replace(/\/profiles\/?$/, "") + "/mods/gbe_fork-2026_05_30";
+  const dir = `${base}/coldclient`;
+  if (GBE_FILES.every(f => Janus.exists(`${dir}/${f}`))) return dir;
+  const arc = `${base}/emu-win-release.7z`, x = `${base}/unpacked`, tmp = `${dir}.tmp`;
+  for (const d of [x, tmp]) if (Janus.exists(d)) Janus.remove(d, {force: true});
+  if (!Janus.exists(arc))
+    Janus.download(GBE_URL, arc, {sha256: GBE_SHA256, label: "Steam emulator (gbe_fork)", timeout: 300});
+  Janus.extract(arc, x);
+  Janus.mkdir(tmp);
+  for (const f of GBE_FILES) Janus.copy(`${x}/release/steamclient_experimental/${f}`, `${tmp}/${f}`);
+  Janus.move(tmp, dir);   // complete or absent
+  Janus.remove(x, {force: true});
+  Janus.remove(arc);
+  return dir;
+}
+
 Game.onMirrorReady = function (ctx) {
   if (!ctx.winePrefix) Janus.error("PAYDAY 2: no Wine prefix (expected a Proton launch).");
   const dst = gbeDir(ctx);
   if (Janus.exists(dst)) Janus.remove(dst, {force: true});
   Janus.mkdir(dst);
-  Janus.deployPayload(dst);  // coldclient/
+  const cc = coldClientFiles(ctx);
+  Janus.mkdir(`${dst}/coldclient`);
+  for (const f of GBE_FILES) Janus.copy(`${cc}/${f}`, `${dst}/coldclient/${f}`);
   // gbe_fork reads steam_settings/ beside steamclient64.dll.
   if (Janus.exists("steam_settings")) {
     Janus.copy("steam_settings", `${dst}/coldclient/steam_settings`);
