@@ -18,7 +18,9 @@
 //
 // Env: JANUS_UI_SCALE (1.0-4.0), JANUS_UI_LOG (log path; default
 // janus_uiscale.log beside the DLL), JANUS_UI_VERBOSE=1, JANUS_UI_STABLE=1
-// (a canvas never grows again once fitted, see `stable`).
+// (a canvas never grows again once fitted, see `stable`), JANUS_UI_BY_HEIGHT=1
+// (the game sizes its UI by the window's height only, see `by_height`),
+// JANUS_UI_AUTO=1 (the factor follows the window's size, see `auto_factor`).
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -102,7 +104,7 @@ static void *fld_mode, *fld_ref, *fld_canvas;
 static void *m_update, *m_handle;
 static void *m_isroot, *m_rendermode, *m_worldcam, *m_force_update;
 static void *m_targettex;
-static void *m_get_transform, *m_get_gameobject, *m_gcic;
+static void *m_get_transform, *m_get_gameobject, *m_gcic, *m_gci;
 static void *m_childcount, *m_getchild;
 static void *m_activeself;
 static void *m_enabled;
@@ -114,6 +116,10 @@ static void *graphic_type;           // System.Type object of UnityEngine.UI.Gra
 static void *corners;                // Vector3[4], pinned by a GC handle
 
 static float factor = 1.0f;
+// JANUS_UI_AUTO=1: the factor follows the window (a tile that grows or shrinks
+// when players leave or join): the UI's size on a whole 1080p screen, as
+// bepinex.auto_factor. JANUS_UI_SCALE is then only where it starts.
+static int auto_factor;
 static int want_w, want_h;           // JANUS_SCREEN_SIZE
 // JANUS_SIZE_FILE (dynamic players): "WxH", re-read every 2 s; Janus rewrites
 // it when the tiles re-flow. gamescope's screen is then monitor-sized, so the
@@ -242,8 +248,19 @@ static void *rejected[256]; static int nrejected;
 // canvas made the main menu small for good after one wide panel).
 static int stable;
 
+// JANUS_UI_BY_HEIGHT=1: the game sizes its UI by the window's height alone, so in
+// a window narrower than 16:9 it is too wide at the game's own size already
+// (V Rising at 960x1080). There factor 1 means the size that fits the width.
+static int by_height;
+static int screen_w(void); static int screen_h(void);
+static float narrow(void) {
+    float w = (float)screen_w(), h = (float)screen_h();
+    return by_height && w > 0 && h > 0 ? fminf(1.0f, (w / h) / (16.0f / 9.0f)) : 1.0f;
+}
+
 static void apply(Managed *m, float f) {
     m->current = f;
+    f *= narrow();
     Vec2 r = { m->orig_ref.x / f, m->orig_ref.y / f };
     il2cpp_field_set_value(m->scaler, fld_ref, &r);
 }
@@ -317,6 +334,65 @@ static int coverer(const Item *o, float sw, float sh) {
 #define COVER_BASE 0.05f     // covering at the game's size: allowed to stay
 #define COVER_NEW 0.25f      // newly covering this much of a text: too big
 
+// Scroll lists: what hangs out of a Mask / RectMask2D isn't drawn, so it must not
+// count as off screen (V Rising's character creation: long rows of pictures).
+typedef struct { void *tr; float x0, y0, x1, y1; } MaskRect;
+#define MAXMASKS 32
+static MaskRect masks[MAXMASKS]; static int nmasks;
+static void *mask_type, *rectmask_type;
+
+static void *components_in(Managed *m, void *type) {
+    if (m_gcic) return ((f_obj_o)FN(m_gcic))(m->canvas, type, m_gcic);
+    // (type, useSearchTypeAsArrayReturnType, recursive, includeInactive, reverse, resultList)
+    typedef void *(*fn_gci)(void *, void *, uint8_t, uint8_t, uint8_t, uint8_t, void *, void *);
+    void *go = ((f_obj)FN(m_get_gameobject))(m->canvas, m_get_gameobject);
+    return go ? ((fn_gci)FN(m_gci))(go, type, 1, 1, 0, 0, NULL, m_gci) : NULL;
+}
+
+// A RectTransform's bounds in screen pixels, from the canvas's own corners.
+static void screen_rect(void *rt, float cx0, float cy0, float cw, float ch, float sw, float sh, float *r) {
+    ((f_void_o)FN(m_corners))(rt, corners, m_corners);
+    Vec3 *c = ARR_VEC3(corners);
+    r[0] = r[1] = 1e9f; r[2] = r[3] = -1e9f;
+    for (int k = 0; k < 4; k++) {
+        float x = (c[k].x - cx0) / cw * sw, y = (c[k].y - cy0) / ch * sh;
+        r[0] = fminf(r[0], x); r[2] = fmaxf(r[2], x); r[1] = fminf(r[1], y); r[3] = fmaxf(r[3], y);
+    }
+}
+
+static void find_masks(Managed *m, float cx0, float cy0, float cw, float ch, float sw, float sh) {
+    nmasks = 0;
+    void *types[2] = { mask_type, rectmask_type };
+    for (int t = 0; t < 2; t++) {
+        void *arr = types[t] && m_parent ? components_in(m, types[t]) : NULL;
+        for (int i = 0; arr && i < (int)ARR_LEN(arr) && nmasks < MAXMASKS; i++) {
+            void *o = ARR_PTR(arr, i);
+            if (!o || !((f_bool)FN(m_enabled))(o, m_enabled)) continue;
+            void *tr = ((f_obj)FN(m_get_transform))(o, m_get_transform);
+            float r[4];
+            if (!tr) continue;
+            screen_rect(tr, cx0, cy0, cw, ch, sw, sh, r);
+            masks[nmasks++] = (MaskRect){ tr, r[0], r[1], r[2], r[3] };
+        }
+    }
+}
+
+// Clip r to the masks above rt; 0 = nothing left of it.
+static int clip_to_masks(void *rt, float *r) {
+    if (!nmasks) return 1;
+    void *t = ((f_obj)FN(m_parent))(rt, m_parent);
+    for (int depth = 0; t && depth < 24; depth++) {
+        for (int i = 0; i < nmasks; i++) {
+            if (masks[i].tr != t) continue;
+            r[0] = fmaxf(r[0], masks[i].x0); r[1] = fmaxf(r[1], masks[i].y0);
+            r[2] = fminf(r[2], masks[i].x1); r[3] = fminf(r[3], masks[i].y1);
+            if (r[2] - r[0] <= 0.5f || r[3] - r[1] <= 0.5f) return 0;
+        }
+        t = ((f_obj)FN(m_parent))(t, m_parent);
+    }
+    return 1;
+}
+
 // Measure every visible graphic of the canvas. With rec: record the baseline
 // (factor 1). With base: return 0 at the first graphic that is newly off
 // screen, text further off screen, or text newly covered by a graphic drawn
@@ -327,7 +403,8 @@ static int measure(Managed *m, Baseline *base, Baseline *rec, int report) {
     Vec3 *c = ARR_VEC3(corners);
     float cx0 = c[0].x, cy0 = c[0].y, cw = c[2].x - c[0].x, ch = c[2].y - c[0].y;
     if (fabsf(cw) < 1e-6f || fabsf(ch) < 1e-6f) return 1;
-    void *arr = ((f_obj_o)FN(m_gcic))(m->canvas, graphic_type, m_gcic);
+    find_masks(m, cx0, cy0, cw, ch, sw, sh);
+    void *arr = components_in(m, graphic_type);
     if (!arr) return 1;
     int n = (int)ARR_LEN(arr), ok = 1;
     // Pass 1: screen rects of the visible graphics.
@@ -344,12 +421,10 @@ static int measure(Managed *m, Baseline *base, Baseline *rec, int report) {
         }
         void *rt = ((f_obj)FN(m_get_rt))(g, m_get_rt);
         if (!rt) continue;
-        ((f_void_o)FN(m_corners))(rt, corners, m_corners);
-        Item it = { g, 1e9f, 1e9f, -1e9f, -1e9f, col.a, 0 };
-        for (int k = 0; k < 4; k++) {
-            float x = (c[k].x - cx0) / cw * sw, y = (c[k].y - cy0) / ch * sh;
-            it.x0 = fminf(it.x0, x); it.x1 = fmaxf(it.x1, x); it.y0 = fminf(it.y0, y); it.y1 = fmaxf(it.y1, y);
-        }
+        float r[4];
+        screen_rect(rt, cx0, cy0, cw, ch, sw, sh, r);
+        if (!clip_to_masks(rt, r)) continue;
+        Item it = { g, r[0], r[1], r[2], r[3], col.a, 0 };
         it.text = (uint8_t)is_text(g);
         if (nitems == capitems) { capitems = capitems ? capitems * 2 : 256; items = realloc(items, sizeof(Item) * capitems); }
         items[nitems++] = it;
@@ -568,7 +643,7 @@ static ULONGLONG next_res_fix;
 
 static void process_scaler(void *self);
 
-static void *m_es_update, *m_find_objs, *scaler_type;
+static void *m_es_update, *m_find_objs, *m_find_objs2, *scaler_type;
 static uint32_t scaler_type_h;
 static void *scalers[64];
 static uint32_t scaler_h[64];
@@ -582,7 +657,9 @@ static void hook_es_update(void *self, void *method) {
     if (now >= next_scan) {
         next_scan = now + 250;
         typedef void *(*fn_find)(void *, void *);
-        void *arr = ((fn_find)FN(m_find_objs))(scaler_type, m_find_objs);
+        typedef void *(*fn_find2)(void *, uint8_t, void *);
+        void *arr = m_find_objs ? ((fn_find)FN(m_find_objs))(scaler_type, m_find_objs)
+                                : ((fn_find2)FN(m_find_objs2))(scaler_type, 0, m_find_objs2);
         for (int i = 0; i < nscalers; i++) il2cpp_gchandle_free(scaler_h[i]);
         nscalers = 0;
         if (arr) {
@@ -616,7 +693,7 @@ static void process_scaler(void *self) {
             setres_icall(want_w, want_h, screen_mode, 0);
         }
     }
-    if (factor <= 1.0f) return;
+    if (factor <= 1.0f && !auto_factor) return;
     Managed *m = find_managed(self);
     if (!m) { m = register_scaler(self); if (!m) return; }
     if (!UNITY_ALIVE(m->scaler) || !UNITY_ALIVE(m->canvas) || !UNITY_ALIVE(m->root)) { forget(m); return; }
@@ -625,6 +702,11 @@ static void process_scaler(void *self) {
         if (last_sw) LOG("screen %dx%d -> %dx%d: re-fitting", last_sw, last_sh, sw, sh);
         else LOG("screen %dx%d", sw, sh);
         last_sw = sw; last_sh = sh;
+        if (auto_factor && sw > 0 && sh > 0) {
+            float eff = fminf((float)sh, sw * 9.0f / 16.0f);
+            factor = fmaxf(1.0f, fminf(2.5f, roundf(1080.0f / eff * 4.0f) / 4.0f));
+            LOG("factor %.2f", factor);
+        }
         for (int i = 0; i < ncanv; i++) { canv[i].nlearned = 0; canv[i].sig = 0; }
     }
     ULONGLONG now = GetTickCount64();
@@ -733,7 +815,9 @@ static int resolve(void) {
         void *k_es = find_class("UnityEngine.EventSystems", "EventSystem");
         m_es_update = k_es ? find_method(k_es, "Update", 0, NULL) : NULL;
         m_find_objs = find_method(k_obj, "FindObjectsOfType", 1, "System.Type");
-        NEED(m_es_update); NEED(m_find_objs);
+        // Stripped in some games (V Rising): the overload with includeInactive.
+        if (!m_find_objs) m_find_objs2 = find_method(k_obj, "FindObjectsOfType", 2, "System.Type");
+        NEED(m_es_update); NEED(m_find_objs || m_find_objs2);
         scaler_type = il2cpp_type_get_object(il2cpp_class_get_type(k_scaler));
         scaler_type_h = il2cpp_gchandle_new(scaler_type, 1);
         m_update = m_es_update;
@@ -748,6 +832,8 @@ static int resolve(void) {
     m_get_transform = find_method(k_comp, "get_transform", 0, NULL);
     m_get_gameobject = find_method(k_comp, "get_gameObject", 0, NULL);
     m_gcic = find_method(k_comp, "GetComponentsInChildren", 1, "System.Type");  // active only
+    // Stripped in some games (V Rising): what every GetComponents... ends in.
+    if (!m_gcic) m_gci = find_method(k_go, "GetComponentsInternal", 6, "System.Type");
     m_childcount = find_method(k_tr, "get_childCount", 0, NULL);
     m_getchild = find_method(k_tr, "GetChild", 1, NULL);
     m_activeself = find_method(k_go, "get_activeSelf", 0, NULL);
@@ -764,13 +850,16 @@ static int resolve(void) {
     m_parent = find_method(k_tr, "get_parent", 0, NULL);
     LOG("methods: handle=%p force=%p isRoot=%p cull=%p inhAlpha=%p targetTex=%p",
         m_handle, m_force_update, m_isroot, m_cull, m_inh_alpha, m_targettex);
-    NEED(m_update); NEED(m_handle); NEED(m_get_transform); NEED(m_get_gameobject); NEED(m_gcic);
+    NEED(m_update); NEED(m_handle); NEED(m_get_transform); NEED(m_get_gameobject); NEED(m_gcic || m_gci);
     NEED(m_childcount); NEED(m_getchild); NEED(m_activeself); NEED(m_enabled); NEED(m_get_cr);
     NEED(m_color); NEED(m_get_rt); NEED(m_corners); NEED(m_scr_w); NEED(m_scr_h);
     if (want_w > 0 && want_h > 0) install_screen_size(k_scr);
-    if (factor <= 1.0f) return 1;
+    if (factor <= 1.0f && !auto_factor) return 1;
     graphic_type = il2cpp_type_get_object(il2cpp_class_get_type(k_graphic));
     il2cpp_gchandle_new(graphic_type, 0);
+    void *k_mask = find_class("UnityEngine.UI", "Mask"), *k_rm = find_class("UnityEngine.UI", "RectMask2D");
+    if (k_mask) il2cpp_gchandle_new(mask_type = il2cpp_type_get_object(il2cpp_class_get_type(k_mask)), 1);
+    if (k_rm) il2cpp_gchandle_new(rectmask_type = il2cpp_type_get_object(il2cpp_class_get_type(k_rm)), 1);
     corners = il2cpp_array_new(k_vec3, 4);
     il2cpp_gchandle_new(corners, 1);
     return 1;
@@ -821,6 +910,8 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r) {
     if (!(factor >= 1.0f)) factor = 1.0f;
     if (factor > 4.0f) factor = 4.0f;
     verbose = GetEnvironmentVariableA("JANUS_UI_VERBOSE", buf, sizeof buf) && buf[0] == '1';
+    auto_factor = GetEnvironmentVariableA("JANUS_UI_AUTO", buf, sizeof buf) && buf[0] == '1';
+    by_height = GetEnvironmentVariableA("JANUS_UI_BY_HEIGHT", buf, sizeof buf) && buf[0] == '1';
     stable = GetEnvironmentVariableA("JANUS_UI_STABLE", buf, sizeof buf) && buf[0] == '1';
     if (GetEnvironmentVariableA("JANUS_SCREEN_SIZE", buf, sizeof buf)) sscanf(buf, "%dx%d", &want_w, &want_h);
     if (GetEnvironmentVariableA("JANUS_SIZE_FILE", path, MAX_PATH) && path[0] == '/' && want_w > 0
@@ -833,6 +924,6 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r) {
     }
     LOG("janus il2cpp uiscale loaded into pid %lu, factor %.2f, screen size %dx%d",
         GetCurrentProcessId(), factor, want_w, want_h);
-    if (factor > 1.0f || want_w > 0) CreateThread(NULL, 0, worker, NULL, 0, NULL);
+    if (factor > 1.0f || auto_factor || want_w > 0) CreateThread(NULL, 0, worker, NULL, 0, NULL);
     return TRUE;
 }
