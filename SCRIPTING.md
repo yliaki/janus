@@ -324,7 +324,8 @@ Filesystem:
   survive the session (the DDNet handler on the hub does this).
 
 Processes (argv arrays only — no shell strings, by design):
-- `Janus.run(argv, {cwd?, env?, timeout?=20})` → `{code, stdout, stderr}`
+- `Janus.run(argv, {cwd?, env?, timeout?=20})` → `{code, stdout, stderr}`.
+  Stopping the session kills a command that a hook is waiting on, and the call throws
 - `Janus.spawn(argv, {cwd?, env?})` → pid; killed automatically at session end
 
 Actions and the web (mainly for non-Steam games' setup, section 12; the

@@ -47,7 +47,8 @@
 // later), each pad driving only its own game; menus and HUD at 1920x600, 1920x540,
 // 960x1080, 960x540 and 1920x1080, also re-sized while playing.
 // Also: the tutorial together, skipping it, and entering the world at the same place.
-// Not tried: more than two players at once, real pads, a session started from Janus's GUIs.
+// From Big Picture too: first start, joining, stopping while player 2 waits.
+// Not tried: more than two players at once, real pads, the desktop GUI.
 Game.appid = 1604030;
 Game.minimumJanusVersion = "1.0.3";
 Game.name = "V Rising";
@@ -173,6 +174,11 @@ function linkTree(src, dst) {
   Janus.move(tmp, dst);
 }
 
+let hostPid = "";
+Game.onInstanceStarted = function (ctx) {
+  if (ctx.instance === 1) hostPid = String(ctx.pid || "");
+};
+
 function shareInterop(ctx) {
   const key = gameKey(ctx), cache = `${modsDir(ctx)}/interop-${key}`;
   const mine = pfxInterop(ctx.winePrefix), mark = `${mine}/janus-key.txt`;
@@ -186,8 +192,11 @@ function shareInterop(ctx) {
     const host = (ctx.players.find(p => p.instance === 1) || ctx.players[0]).profile.id;
     const theirs = pfxInterop(`${ctx.profilesDir}/${host}/${ctx.appid}/compatdata/pfx`);
     Janus.progress("Preparing V Rising for the first time (a minute or two)...");
-    Janus.run(["sh", "-c", 'i=0; while [ ! -e "$1" ] && [ $i -lt 300 ]; do sleep 1; i=$((i+1)); done; sleep 2',
-               "sh", `${theirs}/interop/assembly-hash.txt`], {timeout: 330});
+    // Until they are there, player 1's game is gone, or five minutes.
+    Janus.run(["sh", "-c", 'i=0; while [ ! -e "$1" ] && [ $i -lt 300 ]; do ' +
+               'if [ -n "$2" ]; then s=$(cut -d" " -f3 /proc/$2/stat 2>/dev/null); ' +
+               '[ -n "$s" ] && [ "$s" != Z ] || exit; fi; sleep 1; i=$((i+1)); done; sleep 2',
+               "sh", `${theirs}/interop/assembly-hash.txt`, hostPid], {timeout: 330});
     if (has(theirs)) linkTree(theirs, cache);
   }
   if (interopDone(cache)) { linkTree(cache, mine); return; }

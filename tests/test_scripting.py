@@ -353,6 +353,54 @@ def test_user_messages_block(tmp):
     s2.finish()
 
 
+def test_stop_aborts_run(tmp):
+    """Stop ends a Janus.run a hook waits on (it would hold the script's lock,
+    and the GUI with it), but not the ones Game.onStop starts."""
+    import threading
+    import time
+    mark = Path(tmp) / 'stopped'
+    s = make_script(tmp, f"""
+        Game.play = function () {{ Janus.run(["sleep", "30"], {{timeout: 60}}); }};
+        Game.onStop = function () {{ Janus.run(["touch", "{mark}"]); }};
+    """)
+    out = {}
+
+    def hook():
+        try:
+            s.invoke('play', ctx={})
+        except Exception as e:
+            out['e'] = e
+    t = threading.Thread(target=hook)
+    t.start()
+    time.sleep(0.5)
+    start = time.monotonic()
+    s.release_waiters()
+    s.invoke('onStop', ctx={}, soft=True)
+    check(time.monotonic() - start < 3, 'stop does not wait for the command')
+    t.join(2)
+    check(isinstance(out.get('e'), scripting.HandlerError), f'the hook aborts: {out}')
+    check(mark.exists(), 'onStop still runs commands')
+    s.finish()
+
+
+def test_native_search_skips_unity_data(tmp):
+    """<exe>_Data isn't searched for a Linux build (thousands of files), a
+    Linux executable elsewhere is still found."""
+    import steam
+    d = Path(tmp) / 'unitygame'
+    (d / 'Game_Data' / 'Assets').mkdir(parents=True)
+    (d / 'Game.exe').write_bytes(b'MZ')
+    asset = d / 'Game_Data' / 'Assets' / 'abcdef'
+    asset.write_bytes(b'\x7fELF')
+    asset.chmod(0o755)
+    check(not steam.has_native_build(d), 'nothing in _Data counts')
+    (d / 'sub').mkdir()
+    exe = d / 'sub' / 'game'
+    exe.write_bytes(b'\x7fELF')
+    exe.chmod(0o755)
+    check(steam.has_native_build(d), 'an executable beside it does')
+
+
 def test_unity_ui_scale(tmp):
     """Game.unityUiScale adds the uiScale choice option (1.0..2.5); BepInEx is
     needed only above 1.0 or with bepinexPlugins, and deploys next to the exe

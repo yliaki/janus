@@ -614,6 +614,11 @@ _DIR_EXCLUDE = re.compile(
     re.IGNORECASE
 )
 
+# Unity keeps a game's data in <exe name>_Data, never an executable to launch.
+# Its asset files often have no suffix, like a Linux executable, and checking
+# each for one takes minutes on a hard disk (V Rising: 4400 files).
+_DATA_DIR = re.compile(r'_data$', re.IGNORECASE)
+
 # Suffixes a native Linux entry point can carry. Anything else (.txt, .so, .dat)
 # is never the thing we launch, even when the file has the exec bit set.
 _NATIVE_EXE_SUFFIXES = {'', '.x86_64', '.x86', '.x64', '.i386', '.amd64', '.bin', '.sh', '.run'}
@@ -718,7 +723,8 @@ def _find_native_executables(install_dir: Path,
             dirnames[:] = []
         else:
             dirnames[:] = [d for d in dirnames
-                           if not d.startswith('.') and not _DIR_EXCLUDE.search(d)]
+                           if not d.startswith('.') and not _DIR_EXCLUDE.search(d)
+                           and not _DATA_DIR.search(d)]
         for fname in filenames:
             candidate = current / fname
             if _looks_like_native_exe(candidate):

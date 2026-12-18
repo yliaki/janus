@@ -429,6 +429,7 @@ class HandlerScript:
         self._notify = None
         self._ui_thread: Optional[int] = None
         self._waiters: set = set()                 # threading.Event per blocked hook
+        self._runs: set = set()                    # Popen per Janus.run in progress
         self._cancelled = False
 
         self._ctx = quickjs.Context()
@@ -521,10 +522,14 @@ class HandlerScript:
                 self._display(level, text)
 
     def release_waiters(self):
-        """Unblock every hook waiting on a message (session stopping). The
-        resumed hooks abort: Janus.warn/error throws, so a stopped session
-        doesn't carry on launching behind the user's back."""
+        """Unblock every hook waiting on a message or on a Janus.run command
+        (session stopping). The resumed hooks abort: Janus.warn/error/run
+        throws, so a stopped session doesn't carry on launching behind the
+        user's back. Commands started later (Game.onStop's) run normally."""
         self._cancelled = True
+        for proc in list(self._runs):
+            proc.janus_aborted = True
+            proc.kill()
         for ev in list(self._waiters):
             ev.set()
 
@@ -1064,9 +1069,21 @@ class HandlerScript:
         self._check_argv(argv)
         kw = self._run_kwargs(opts)
         timeout = float(opts.get('timeout', 20))
-        r = subprocess.run(argv, capture_output=True, text=True,
-                           timeout=timeout, **kw)
-        return {'code': r.returncode, 'stdout': r.stdout, 'stderr': r.stderr}
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, **kw)
+        proc.janus_aborted = False
+        self._runs.add(proc)           # release_waiters() (Stop) kills it
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except BaseException:
+            proc.kill()
+            proc.communicate()
+            raise
+        finally:
+            self._runs.discard(proc)
+        if proc.janus_aborted:
+            raise HandlerError('the session was stopped')
+        return {'code': proc.returncode, 'stdout': out, 'stderr': err}
 
     def _api_spawn(self, argv, opts):
         self._register_atexit_cleanup()
