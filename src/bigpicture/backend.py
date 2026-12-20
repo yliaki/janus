@@ -471,7 +471,7 @@ class Backend(QObject):
         self._isolation = 'secondary'
         self._running = False
         self._last_start_focus = 0.0
-        self._rows: list[dict] = []        # running session, one per instance
+        self._rows: list[dict] = []        # running session, one per game
         self._message = None               # (level, text, done, cancel, accept label)
         # Non-Steam game (nonsteam.py): its handler, kept loaded for setup
         # steps and actions; the owner account replacing the Steam account.
@@ -1687,6 +1687,10 @@ class Backend(QObject):
 
         names = {p.id: self._profile_name(p) for p in profiles.load()}
         self._rows = [self._row(c, names) for c in config.instances]
+        if script is not None and script.get('localMultiplayer'):
+            # One game for everybody: one row, naming all of them.
+            self._rows = [{**self._rows[0], 'shared': True,
+                           'label': '\n'.join(r['label'] for r in self._rows)}]
         self.statusChanged.emit()
         self._running = True
         self.runningChanged.emit()
@@ -1706,10 +1710,16 @@ class Backend(QObject):
         return ''
 
     @staticmethod
-    def _row(c, names) -> dict:
-        return {'number': c.instance_number, 'js': c.controller_index,
-                'name': names.get(c.profile_id, '') + '  ·  ' + short_pad_name(
-                    c.controller_name or '', c.controller_vid, c.controller_pid),
+    def _label(number, name, pad_name, vid, pid) -> str:
+        return f'P{number}   {name}  ·  {short_pad_name(pad_name, vid, pid)}'
+
+    @classmethod
+    def _row(cls, c, names) -> dict:
+        """The running screen's row of one game (*shared*: everybody's, with a
+        line per player in the label)."""
+        return {'number': c.instance_number, 'shared': False,
+                'label': cls._label(c.instance_number, names.get(c.profile_id, ''),
+                                    c.controller_name or '', c.controller_vid, c.controller_pid),
                 'status': 'Starting…', 'lobby': ''}
 
     # --- dynamic players ---------------------------------------------------
@@ -1763,10 +1773,8 @@ class Backend(QObject):
             return
         names = {p.id: self._profile_name(p) for p in profiles.load()}
         if self._launcher.is_local_session():
-            self._rows.append({
-                'number': index, 'js': js, 'status': 'Joined', 'lobby': '',
-                'name': names.get(profile, '') + '  ·  ' + short_pad_name(
-                    pad['name'], pad['vid'], pad['pid'])})
+            self._rows[0] = {**self._rows[0], 'label': self._rows[0]['label'] + '\n' + self._label(
+                index, names.get(profile, ''), pad['name'], pad['vid'], pad['pid'])}
             self._joined(pad, profile)
             return
         cfg = self._launcher.instance_config(index)
@@ -1775,7 +1783,7 @@ class Backend(QObject):
             if r['number'] == number:
                 r['number'] = 0            # hidden on the running screen
         while len(self._rows) < index:
-            self._rows.append({'number': 0, 'js': -1, 'name': '', 'status': '', 'lobby': ''})
+            self._rows.append({'number': 0, 'shared': False, 'label': '', 'status': '', 'lobby': ''})
         row = self._row(cfg, names)
         if index in self._launcher._pending_autojoin:
             row['status'] = "Waiting for P1's lobby…"
@@ -1800,12 +1808,8 @@ class Backend(QObject):
         if not self._running or not 0 <= index < len(self._rows):
             return
         row = self._rows[index]
-        if self._launcher.is_local_session():
-            self._show_message(
-                'warning', 'Everybody plays in one game, so Janus can\'t take one player '
-                'out of it. They can leave in the game itself, and join again with Start.',
-                lambda: None)
-            return
+        if row['shared']:
+            return                  # one game for everybody: they leave in the game itself
         self._show_message(
             'remove', f"Remove P{row['number']} from the session? Their game is closed.",
             lambda: self._launcher.stop_instance(index), cancel=lambda: None,

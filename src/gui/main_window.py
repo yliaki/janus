@@ -801,6 +801,11 @@ class MainWindow(QMainWindow):
             self._lobby_panel.clear_all()
             return
 
+        if script is not None and script.get('localMultiplayer'):
+            # One game for everybody: one process, so one label.
+            self._process_bar.set_instance_count(1, shared=True)
+            self._lobby_panel.set_instances(
+                1, debug_active=config.goldberg_enabled and config.goldberg_debug)
         try:
             self._launcher.launch_config(config, script=script)
         except ValueError as e:     # e.g. one profile on two slots

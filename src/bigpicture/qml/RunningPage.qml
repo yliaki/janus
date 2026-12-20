@@ -93,10 +93,13 @@ Item {
                     spacing: Theme.px(6)
                     Item {
                         width: parent.width
-                        height: Theme.px(30)
+                        height: Math.max(Theme.px(30), players.implicitHeight)
                         Text {
+                            id: players     // one game for everybody: a line each
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "P" + row.modelData.number + "   " + row.modelData.name
+                            text: row.modelData.label
+                            textFormat: Text.PlainText
+                            lineHeight: 1.25
                             color: Theme.text
                             font.pixelSize: Theme.px(22)
                             font.bold: true
@@ -104,7 +107,7 @@ Item {
                         // Take this player out (their game closes, the others re-flow).
                         Rectangle {
                             id: removeBtn
-                            visible: !row.gone
+                            visible: !row.gone && !row.modelData.shared
                             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                             width: removeText.implicitWidth + Theme.px(24)
                             height: Theme.px(34)

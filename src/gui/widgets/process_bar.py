@@ -33,6 +33,7 @@ class ProcessBar(QWidget):
         layout.addLayout(self._status_area)
 
         self._status_labels: list[QLabel] = []
+        self._shared = False
 
         layout.addStretch()
 
@@ -58,7 +59,9 @@ class ProcessBar(QWidget):
         self._dryrun_btn.clicked.connect(self.dryRunRequested)
         self._stop_btn.clicked.connect(self.stopRequested)
 
-    def set_instance_count(self, n: int):
+    def set_instance_count(self, n: int, shared: bool = False):
+        """*shared*: everybody plays in one game, so it can't lose one player."""
+        self._shared = shared
         # Clear existing labels
         for lbl in self._status_labels:
             self._status_area.removeWidget(lbl)
@@ -74,12 +77,13 @@ class ProcessBar(QWidget):
         lbl.setContextMenuPolicy(Qt.CustomContextMenu)
         lbl.customContextMenuRequested.connect(
             lambda pos, i=i, lbl=lbl: self._label_menu(i, lbl, pos))
-        lbl.setToolTip("Right-click to remove this player from the session")
+        if not self._shared:
+            lbl.setToolTip("Right-click to remove this player from the session")
         self._status_area.addWidget(lbl)
         self._status_labels.append(lbl)
 
     def _label_menu(self, i, lbl, pos):
-        if not self._stop_btn.isEnabled():     # no session running
+        if self._shared or not self._stop_btn.isEnabled():     # no session running
             return
         menu = QMenu(self)
         act = menu.addAction(f"Remove player {i + 1} (closes their game)")
