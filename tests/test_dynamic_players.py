@@ -74,8 +74,27 @@ def test_size_file():
     check('mode: unknown -> None', resize.mode(S('bogus')) is None and resize.mode(None) is None)
 
 
+def test_windows():
+    """Reading and resizing the game's window, with the X11 helper faked."""
+    import resize
+    from unittest import mock
+    calls = []
+
+    def x11(display, *args):
+        calls.append(args)
+        return '11 200 100\n12 1920 1080\n' if args[0] == 'list' else ''
+    with mock.patch.object(resize, '_x11', x11):
+        check('windows read', resize._top_windows(':9') == [(11, 200, 100), (12, 1920, 1080)])
+        check('the biggest window is resized',
+              resize.resize_window(':9', 960, 1080) and calls[-1] == ('resize', 12, 960, 1080))
+    with mock.patch.object(resize, '_x11', lambda *a: ''):
+        check('no window: nothing to resize',
+              resize._top_windows(':9') == [] and not resize.resize_window(':9', 1, 1))
+    check('a display that is gone: None, not an exception', resize._top_windows(':987') is None)
+
+
 if __name__ == '__main__':
-    for t in (test_layouts, test_size_args, test_size_file):
+    for t in (test_layouts, test_size_args, test_size_file, test_windows):
         print(t.__name__)
         t()
     print('ALL PASS' if not FAILS else f'{len(FAILS)} FAILED')
