@@ -2,6 +2,7 @@
 
 import shlex
 import threading
+import traceback
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -804,9 +805,14 @@ class MainWindow(QMainWindow):
                 1, debug_active=config.goldberg_enabled and config.goldberg_debug)
         try:
             self._launcher.launch_config(config, script=script)
-        except ValueError as e:     # e.g. one profile on two slots
-            QMessageBox.warning(self, "Can't launch", str(e))
+        except Exception as e:      # e.g. one profile on two slots, a pad unplugged
+            if not isinstance(e, ValueError):
+                traceback.print_exc()
+            # Whatever did start is stopped, and the buttons work again.
+            self._launcher.stop_all()
             self._process_bar.set_running(False)
+            self._lobby_panel.clear_all()
+            QMessageBox.warning(self, "Can't launch", str(e) or type(e).__name__)
             return
         self._start_join_watch()
 

@@ -1519,6 +1519,19 @@ class Backend(QObject):
         self._report_launch(error)
         return not error
 
+    def _players_problem(self) -> str:
+        """Why these players can't start now ('' = they can), with the pads as
+        they are at this moment."""
+        self._refresh_pads()
+        if not self._players:
+            return 'Press A on a controller to join first.'
+        gone = sorted(p['number'] for p in self._players if p['js'] < 0)
+        if gone:
+            return (f"P{', P'.join(map(str, gone))}'s controller is disconnected. "
+                    f'Reconnect it, or wait {int(RECONNECT_SECONDS)} s and that '
+                    'player is removed.')
+        return ''
+
     def _launch(self) -> str:
         """Start the session. Returns '' or an error message."""
         if self._appid is None:
@@ -1532,11 +1545,9 @@ class Backend(QObject):
             # Set it up first (each step asks), then come back here.
             self._run_setup(lambda: self._report_launch(self._launch()))
             return ''
-        gone = sorted(p['number'] for p in self._players if p['js'] < 0)
+        gone = self._players_problem()
         if gone:
-            return (f"P{', P'.join(map(str, gone))}'s controller is disconnected. "
-                    f'Reconnect it, or wait {int(RECONNECT_SECONDS)} s and that '
-                    'player is removed.')
+            return gone
         if ws.session_kind() != 'kwin-wayland':
             import nested_kwin
             if nested_kwin.in_gamescope_session():
@@ -1716,6 +1727,12 @@ class Backend(QObject):
 
     def _start(self, config, script) -> str:
         """Launch *config*. Returns '' or an error message."""
+        # Again: a pad can be unplugged while the messages before are read.
+        problem = self._players_problem()
+        if problem:
+            if script is not None:
+                script.finish()
+            return problem
         config.instances = self._instances()
         config.goldberg_host_instance = 1        # P1 hosts under auto-join
         # Each pad joins as the same player next time.
@@ -1736,6 +1753,7 @@ class Backend(QObject):
             self._launcher.stop_all()
             self._running = False
             self.runningChanged.emit()
+            self.launchFinished.emit()      # back to the players screen
             return f'Launch failed: {e}'
         # Goldberg auto-join: the others start once P1 has a lobby.
         for i in self._launcher._pending_autojoin:

@@ -89,7 +89,9 @@ def start_daemon(game_key, assignments, verbose: bool = False, spares=()):
     for instance, index in assignments:
         c = by_index.get(index)
         if c is None:
-            raise PadDaemonError(f'No controller at index {index} (unplugged?)')
+            raise PadDaemonError(f"player {instance}'s controller is disconnected. "
+                                 'Connect it and launch again.' if index is not None
+                                 else f'player {instance} has no controller.')
         players.append((instance, c))
     daemon = PadDaemon(game_key, players, verbose, spares)
     daemon.start()
