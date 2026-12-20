@@ -44,5 +44,42 @@ check(rest is not None and 'janus-p' not in rest and 'rules=abc123' in rest and 
 check(ws.strip_janus_rules(ws._rules_text([ws.Tile('janus-p1', 0, 0)])) is None,
       'nothing left but Janus\'s rules: None')
 
+# Outputs without kscreen-doctor, from KWin's supportInformation.
+INFO = """Screens
+=======
+Number of Screens: 3
+
+Screen 0:
+---------
+Name: DP-1
+Enabled: 1
+Geometry: 0,0,1280x720
+Physical size: 598x336mm
+Scale: 1.5
+Refresh Rate: 100000
+
+Screen 1:
+---------
+Name: HDMI-A-1
+Enabled: 1
+Geometry: 1280,0,1920x1080
+Scale: 1
+
+Screen 2:
+---------
+Name: DP-2
+Enabled: 0
+Geometry: 0,0,800x600
+Scale: 1
+
+Compositing
+===========
+"""
+outs = ws._kwin_outputs(INFO)
+check([(o.name, o.width, o.height, o.pos_x, o.scale, o.primary) for o in outs]
+      == [('DP-1', 1920, 1080, 0, 1.5, True), ('HDMI-A-1', 1920, 1080, 1280, 1.0, False)],
+      'outputs read from KWin: physical size, scale, disabled ones left out')
+check(ws._kwin_outputs('nothing') == [], 'no outputs in other text')
+
 print(f'\n{len(fails)} failure(s)' if fails else '\nall passed')
 sys.exit(1 if fails else 0)

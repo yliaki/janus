@@ -4,7 +4,7 @@
 #
 # Checks four layers:
 #   1. Python packages   (PySide6 for the GUI, python-xlib for the focus-release daemon)
-#   2. System binaries   (gamescope, kscreen-doctor, qdbus6, dbus-send, xdotool, xprop, killall)
+#   2. The system        (gamescope, kscreen-doctor, SDL2)
 #   3. Steam + its Linux Runtimes (the containers games run in)
 #   4. Build artifacts    (build/libjanus*.so) + the toolchain to build them
 # gamescope and the runtimes are judged by src/host/prereqs.py, which the GUIs
@@ -111,11 +111,13 @@ echo "${B}Janus GUI dependency check${N}  (repo: $REPO_ROOT)"
 check_py REQUIRED    PySide6 PySide6 \
     "python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtwidgets" \
     "GUI framework (src/gui)"
+check_py REQUIRED    PySide6.QtDBus PySide6 "python3-pyside6.qtdbus" \
+    "window placement (KWin, Plasma)"
 check_py RECOMMENDED Xlib    python-xlib python3-xlib \
     "Alt+1/Alt+2 hotkeys (X RECORD on XWayland; evdev needs the input group)"
 
-# --- 2. System binaries -----------------------------------------------------
-[ "$QUIET" -eq 0 ] && echo && echo "${B}System binaries${N}"
+# --- 2. System --------------------------------------------------------------
+[ "$QUIET" -eq 0 ] && echo && echo "${B}System${N}"
 # gamescope: found in /usr/games too (Debian/Ubuntu), checked for --backend
 # support; the install hint is per distribution (multi-line, printed below).
 if [ "$STARTUP" -eq 0 ]; then
@@ -126,12 +128,20 @@ if [ "$STARTUP" -eq 0 ]; then
         printf '%s\n' "$gs" | tail -n +2 | sed '/^$/d;s/^/                    /'
     fi
 fi
-check_bin REQUIRED    kscreen-doctor libkscreen-bin "monitor layout + scale flip (KWin Wayland)"
-check_bin REQUIRED    qdbus6    qdbus-qt6        "KWin window rules + panel hide"
-check_bin RECOMMENDED dbus-send dbus-bin         "Alt+1 focus release (KWin scripting)"
-check_bin OPTIONAL    xdotool   xdotool          "on-screen keyboard (X11 only for now)"
-check_bin OPTIONAL    xprop     x11-utils        "on-screen keyboard (X11 only for now)"
-check_bin OPTIONAL    killall   psmisc           "gamescope cleanup on stop"
+check_bin RECOMMENDED kscreen-doctor libkscreen-bin "monitor layout; needed when a screen is scaled"
+if sdl="$(python3 - "$REPO_ROOT/src/host" <<'EOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import sdl_lib
+problem = sdl_lib.problem()
+print(problem or sdl_lib.name())
+sys.exit(1 if problem else 0)
+EOF
+)"; then
+    report REQUIRED SDL2 ok "$sdl"
+else
+    report REQUIRED SDL2 missing "reads the controllers  →  install SDL2 with your distribution's package manager ($sdl)"
+fi
 
 # --- 3. Steam + Steam Linux Runtimes -----------------------------------------
 if [ "$STARTUP" -eq 0 ]; then

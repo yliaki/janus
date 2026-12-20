@@ -16,7 +16,7 @@ How it reaches the screen and the game (NOTES.md "On-Screen Keyboard"):
   kbm.py does), else XTest into the instance's own X server. Neither needs
   the tile to be focused, so nothing is activated or raised per key and the
   OSK stays on top. Only without either (standalone, no gamescope) does it
-  fall back to `xdotool key` on the host display.
+  fall back to XTest on the host display.
 * The keyboard is painted at a size computed from the tile: it is always
   centred in the tile and never extends past it.
 
@@ -37,7 +37,6 @@ import os
 import re
 import select
 import struct
-import subprocess
 import sys
 import threading
 import time
@@ -254,12 +253,42 @@ def instance_wmclass(pid: int) -> str | None:
     return None
 
 
-def _xdotool(*args: str) -> str:
-    try:
-        return subprocess.run(['xdotool', *args], capture_output=True, text=True,
-                              timeout=2).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return ''
+_host = None
+
+
+def _host_display():
+    """The X display the tiles are on (python-xlib), or None."""
+    global _host
+    if _host is None:
+        try:
+            from Xlib import display as xdisplay
+            _host = xdisplay.Display()
+        except Exception as e:  # noqa: BLE001 — no python-xlib, no X server
+            print(f'[osk] no X display: {e}', flush=True)
+    return _host
+
+
+def _host_windows(matches) -> list[str]:
+    """Ids of the host windows for which matches(window) is true."""
+    d = _host_display()
+    if d is None:
+        return []
+    found, todo = [], [d.screen().root]
+    while todo:
+        win = todo.pop()
+        try:
+            todo += win.query_tree().children
+            if matches(win):
+                found.append(str(win.id))
+        except Exception:  # noqa: BLE001 — it closed meanwhile
+            continue
+    return found
+
+
+def _window_pid(win) -> int | None:
+    d = _host_display()
+    p = win.get_full_property(d.intern_atom('_NET_WM_PID'), 0)
+    return int(p.value[0]) if p is not None and len(p.value) else None
 
 
 def find_gamescope_window(pid: int, wmclass: str | None = None,
@@ -269,12 +298,11 @@ def find_gamescope_window(pid: int, wmclass: str | None = None,
     deadline = time.time() + timeout
     while True:
         if wmclass:
-            wids = _xdotool('search', '--classname', f'^{re.escape(wmclass)}$').split()
+            wids = _host_windows(lambda w: wmclass in (w.get_wm_class() or ())[:1])
             if wids:
                 return wids[-1]
-        candidates: list[str] = []
-        for proc in [pid] + _all_descendants(pid):
-            candidates.extend(_xdotool('search', '--pid', str(proc)).split())
+        pids = {pid, *_all_descendants(pid)}
+        candidates = _host_windows(lambda w: _window_pid(w) in pids)
         if candidates:
             return candidates[-1]
         if time.time() >= deadline:
@@ -283,16 +311,17 @@ def find_gamescope_window(pid: int, wmclass: str | None = None,
 
 
 def get_window_geometry(wid: str) -> tuple[int, int, int, int] | None:
-    """(x, y, w, h) of an X window in Qt logical pixels (xdotool gives X
+    """(x, y, w, h) of an X window in Qt logical pixels (X has its own
     pixels; Qt's xcb backend divides them by the device pixel ratio)."""
-    d = {}
-    for line in _xdotool('getwindowgeometry', '--shell', wid).splitlines():
-        if '=' in line:
-            k, v = line.split('=', 1)
-            d[k] = v
+    d = _host_display()
+    if d is None:
+        return None
     try:
-        x, y, w, h = (int(d[k]) for k in ('X', 'Y', 'WIDTH', 'HEIGHT'))
-    except (KeyError, ValueError):
+        win = d.create_resource_object('window', int(wid))
+        g = win.get_geometry()
+        at = d.screen().root.translate_coords(win, 0, 0)
+        x, y, w, h = at.x, at.y, g.width, g.height
+    except Exception:  # noqa: BLE001 — it closed
         return None
     if w <= 1 or h <= 1:
         return None                       # unmapped / not yet sized
@@ -309,7 +338,7 @@ def get_window_geometry(wid: str) -> tuple[int, int, int, int] | None:
 
 class Injector:
     """Sends keys into one instance: its gamescope's libei socket, else XTest
-    on its nested X display, else (standalone) xdotool on the host display
+    on its nested X display, else (standalone) XTest on the host display
     with the target window activated first."""
 
     def __init__(self, wmclass: str | None, host_wid: str | None):
@@ -356,11 +385,29 @@ class Injector:
                     dev.tap(keysym)
                     return
         # Standalone: host display, focused window.
-        if self.host_wid:
-            subprocess.run(['xdotool', 'windowactivate', '--sync', self.host_wid],
-                           capture_output=True, timeout=2)
-        subprocess.run(['xdotool', 'key', '--clearmodifiers', keysym],
-                       capture_output=True, timeout=2)
+        import kbm
+        d = _host_display()
+        if d is None:
+            return
+        try:
+            if self.host_wid:
+                from Xlib import X
+                from Xlib.protocol import event
+                win = d.create_resource_object('window', int(self.host_wid))
+                d.screen().root.send_event(event.ClientMessage(
+                    window=win, client_type=d.intern_atom('_NET_ACTIVE_WINDOW'),
+                    data=(32, [2, X.CurrentTime, 0, 0, 0])),
+                    event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+                d.sync()
+                time.sleep(0.1)
+            keys = kbm._X(d.get_display_name())
+            try:
+                keys.tap(keysym)
+                keys.d.sync()
+            finally:
+                keys.close()
+        except Exception as e:  # noqa: BLE001
+            print(f'[osk] key on the host display: {e}', flush=True)
 
     def click_at(self, points, w: int, h: int) -> None:
         """Left-click each (fx, fy) fraction of the w x h tile (Game.

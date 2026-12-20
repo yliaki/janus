@@ -63,14 +63,18 @@ WHEELS = [
     ('PySide6-Essentials', '6.11.2', 'manylinux_2_34_x86_64.whl'),
     ('python-xlib', '0.33', 'py2.py3-none-any.whl'),
     ('six', '1.17.0', 'py2.py3-none-any.whl'),
+    ('pysdl2-dll', '2.32.10', 'manylinux2014_x86_64.whl'),    # libSDL2 (sdl_lib.py)
 ]
+# Of these only SDL2 itself, without its image/mixer/ttf libraries.
+WHEEL_FILES = {'pysdl2-dll': ('sdl2dll/dll/libSDL2-2.0.so', '.dist-info/METADATA',
+                              '.dist-info/licenses/LICENSE', '/libs/SDL2/README-SDL.txt')}
 
 DEB_DEPENDS = [
     'python3 (>= 3.10)',
     'python3-pyside6.qtcore', 'python3-pyside6.qtgui', 'python3-pyside6.qtwidgets',
-    'python3-pyside6.qtqml', 'python3-pyside6.qtquick',
+    'python3-pyside6.qtqml', 'python3-pyside6.qtquick', 'python3-pyside6.qtdbus',
     'qml6-module-qtquick', 'qml6-module-qtquick-window', 'qt6-wayland',
-    'libsdl2-2.0-0', 'libkscreen-bin', 'qdbus-qt6', 'dbus-bin',
+    'libsdl2-2.0-0', 'libkscreen-bin',
 ]
 # gamescope is only in trixie-backports (contrib) on Debian 13.
 # debian/copyright (machine-readable format). Licence texts: the ones Debian
@@ -129,8 +133,8 @@ License: GPL-3+ with Special Font Exception
  One glyph from GNU FreeSerif. See {lib}/LICENSES/FreeFont-LICENSE.txt
 """
 
-DEB_RECOMMENDS = ['gamescope', 'python3-xlib', 'psmisc']
-DEB_SUGGESTS = ['xdotool', 'x11-utils']
+DEB_RECOMMENDS = ['gamescope', 'python3-xlib']
+DEB_SUGGESTS = ['xdotool']      # Left 4 Dead 2's handler presses a button with it
 
 
 def run(cmd, **kw):
@@ -248,7 +252,7 @@ def fetch_wheel(name: str, version: str, suffix: str) -> Path:
 def build_pylib() -> Path:
     """dist/cache/pylib-<key>/: the WHEELS unpacked side by side (a wheel is a
     zip laid out as site-packages). Only extracted, never executed."""
-    key = hashlib.sha256(repr(WHEELS).encode()).hexdigest()[:12]
+    key = hashlib.sha256(repr((WHEELS, WHEEL_FILES)).encode()).hexdigest()[:12]
     pylib = CACHE / f'pylib-{key}'
     if (pylib / '.complete').is_file():
         return pylib
@@ -258,6 +262,8 @@ def build_pylib() -> Path:
         whl = fetch_wheel(name, version, suffix)
         with zipfile.ZipFile(whl) as z:
             for info in z.infolist():
+                if name in WHEEL_FILES and not info.filename.endswith(WHEEL_FILES[name]):
+                    continue
                 target = (pylib / info.filename).resolve()
                 if not str(target).startswith(str(pylib.resolve()) + os.sep):
                     sys.exit(f'error: unsafe path {info.filename!r} in {whl.name}')

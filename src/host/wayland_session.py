@@ -23,12 +23,18 @@ backend hardcodes app_id "gamescope", so rules can't tell instances apart).
 import atexit
 import json
 import os
+import re
 import signal
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
+
+try:
+    import dbus_call
+except ImportError:            # imported as src.host.wayland_session
+    from . import dbus_call
 
 # The outputs' scale before the session set them to 1.0 (setup() to teardown()).
 DESKTOP_SCALE_ENV = 'JANUS_DESKTOP_SCALE'
@@ -68,12 +74,7 @@ def is_kwin() -> bool:
         return True
     if 'KDE' in os.environ.get('XDG_CURRENT_DESKTOP', ''):
         return True
-    try:
-        r = subprocess.run(['qdbus6', 'org.kde.KWin'],
-                           capture_output=True, timeout=3, env=_clean_env())
-        return r.returncode == 0
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return False
+    return dbus_call.has_service('org.kde.KWin')
 
 
 def is_kwin_wayland() -> bool:
@@ -88,10 +89,12 @@ def session_kind() -> str:
 
 
 def missing_tools() -> List[str]:
-    """Required CLIs for the Wayland ('Path A') flow that aren't on PATH."""
+    """Required CLIs for the Wayland ('Path A') flow that aren't on PATH:
+    kscreen-doctor, when a screen is scaled (KWin has no D-Bus call for that)."""
     import shutil
-    tools = ('qdbus6',) if is_nested() else ('kscreen-doctor', 'qdbus6')
-    return [t for t in tools if shutil.which(t) is None]
+    if is_nested() or shutil.which('kscreen-doctor'):
+        return []
+    return ['kscreen-doctor'] if any(abs(o.scale - 1.0) > 1e-3 for o in get_outputs()) else []
 
 
 # ---------------------------------------------------------------------------
@@ -113,25 +116,42 @@ def _clean_env() -> dict:
     return env
 
 
-def _kscreen(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(['kscreen-doctor', *args],
-                          capture_output=True, text=True, timeout=10,
-                          env=_clean_env())
+def _kscreen(*args: str) -> Optional[subprocess.CompletedProcess]:
+    """None when kscreen-doctor isn't installed or hangs."""
+    try:
+        return subprocess.run(['kscreen-doctor', *args],
+                              capture_output=True, text=True, timeout=10,
+                              env=_clean_env())
+    except (OSError, subprocess.TimeoutExpired):
+        return None
 
 
 def _kwin_reconfigure() -> None:
-    subprocess.run(['qdbus6', 'org.kde.KWin', '/KWin',
-                    'org.kde.KWin.reconfigure'],
-                   capture_output=True, timeout=5, env=_clean_env())
+    dbus_call.call('org.kde.KWin', '/KWin', 'org.kde.KWin', 'reconfigure')
 
 
 def _plasma_eval(script: str) -> str:
     """Run a plasmashell scripting snippet; returns its print() buffer."""
-    r = subprocess.run(
-        ['qdbus6', 'org.kde.plasmashell', '/PlasmaShell',
-         'org.kde.PlasmaShell.evaluateScript', script],
-        capture_output=True, text=True, timeout=8, env=_clean_env())
-    return (r.stdout or '').strip()
+    r = dbus_call.call('org.kde.plasmashell', '/PlasmaShell', 'org.kde.PlasmaShell',
+                       'evaluateScript', script, timeout=8)
+    return str(r[0]).strip() if r else ''
+
+
+def _load_and_run(path: str, name: str) -> bool:
+    """Load the KWin script *path* as *name* (replacing one of that name) and
+    run it. True if KWin took it."""
+    kwin_unload_script(name)
+    r = dbus_call.call('org.kde.KWin', '/Scripting', 'org.kde.kwin.Scripting',
+                       'loadScript', path, name, timeout=3)
+    try:
+        num = int(r[0]) if r else -1
+    except (TypeError, ValueError):
+        num = -1
+    if num < 0:
+        return False
+    dbus_call.call('org.kde.KWin', f'/Scripting/Script{num}', 'org.kde.kwin.Script',
+                   'run', timeout=3)
+    return True
 
 
 def kwin_run_script(js: str, name: str = 'janus-oneshot') -> bool:
@@ -143,24 +163,11 @@ def kwin_run_script(js: str, name: str = 'janus-oneshot') -> bool:
     with tempfile.NamedTemporaryFile('w', suffix='.js', delete=False) as f:
         f.write(js)
         path = f.name
-    qdbus = ['qdbus6', 'org.kde.KWin', '/Scripting']
     try:
-        subprocess.run([*qdbus, 'org.kde.kwin.Scripting.unloadScript', name],
-                       capture_output=True, timeout=3, env=_clean_env())
-        r = subprocess.run([*qdbus, 'org.kde.kwin.Scripting.loadScript', path, name],
-                           capture_output=True, text=True, timeout=3,
-                           env=_clean_env())
-        num = (r.stdout or '').strip()
-        if r.returncode != 0 or not num.lstrip('-').isdigit() or int(num) < 0:
-            return False
-        subprocess.run(['qdbus6', 'org.kde.KWin', f'/Scripting/Script{num}',
-                        'org.kde.kwin.Script.run'],
-                       capture_output=True, timeout=3, env=_clean_env())
-        subprocess.run([*qdbus, 'org.kde.kwin.Scripting.unloadScript', name],
-                       capture_output=True, timeout=3, env=_clean_env())
-        return True
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return False
+        ok = _load_and_run(path, name)
+        if ok:
+            kwin_unload_script(name)
+        return ok
     finally:
         os.unlink(path)
 
@@ -173,30 +180,12 @@ def kwin_load_script(js: str, name: str) -> bool:
     d.mkdir(exist_ok=True)
     path = d / f'{name}.js'
     path.write_text(js)
-    qdbus = ['qdbus6', 'org.kde.KWin', '/Scripting']
-    try:
-        subprocess.run([*qdbus, 'org.kde.kwin.Scripting.unloadScript', name],
-                       capture_output=True, timeout=3, env=_clean_env())
-        r = subprocess.run([*qdbus, 'org.kde.kwin.Scripting.loadScript', str(path), name],
-                           capture_output=True, text=True, timeout=3, env=_clean_env())
-        num = (r.stdout or '').strip()
-        if r.returncode != 0 or not num.lstrip('-').isdigit() or int(num) < 0:
-            return False
-        subprocess.run(['qdbus6', 'org.kde.KWin', f'/Scripting/Script{num}',
-                        'org.kde.kwin.Script.run'],
-                       capture_output=True, timeout=3, env=_clean_env())
-        return True
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return False
+    return _load_and_run(str(path), name)
 
 
 def kwin_unload_script(name: str) -> None:
-    try:
-        subprocess.run(['qdbus6', 'org.kde.KWin', '/Scripting',
-                        'org.kde.kwin.Scripting.unloadScript', name],
-                       capture_output=True, timeout=3, env=_clean_env())
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        pass
+    dbus_call.call('org.kde.KWin', '/Scripting', 'org.kde.kwin.Scripting',
+                   'unloadScript', name, timeout=3)
 
 
 # Nested KWin (Game Mode): the launcher is a full-screen window, and KWin keeps
@@ -311,8 +300,28 @@ class Output:
     primary: bool
 
 
+def _kwin_outputs(info: str) -> List[Output]:
+    """The enabled outputs in KWin's supportInformation text. Its geometry is
+    in logical pixels; which screen is primary isn't in it (the first is taken)."""
+    outs: List[Output] = []
+    for block in re.split(r'(?m)^Screen \d+:\s*$', info)[1:]:
+        field = dict(re.findall(r'(?m)^([A-Z][\w ]*): (.*)$', block.split('\n\n')[0]))
+        geo = re.match(r'(-?\d+),(-?\d+),(\d+)x(\d+)', field.get('Geometry', ''))
+        if not geo or field.get('Enabled', '1').strip() != '1':
+            continue
+        x, y, w, h = map(int, geo.groups())
+        try:
+            scale = float(field.get('Scale', '1'))
+        except ValueError:
+            scale = 1.0
+        outs.append(Output(field.get('Name', '').strip(), scale, round(w * scale),
+                           round(h * scale), x, y, True, not outs))
+    return outs
+
+
 def get_outputs() -> List[Output]:
-    """Enumerate connected/enabled outputs via kscreen-doctor JSON."""
+    """Enumerate connected/enabled outputs via kscreen-doctor JSON, without it
+    from KWin."""
     if is_nested():
         # One virtual output, the size of the Game Mode screen; scale 1.
         try:
@@ -321,8 +330,9 @@ def get_outputs() -> List[Output]:
             w, h = 1280, 800
         return [Output('Janus', 1.0, w, h, 0, 0, True, True)]
     r = _kscreen('-j')
-    if r.returncode != 0:
-        return []
+    if r is None or r.returncode != 0:
+        info = dbus_call.call('org.kde.KWin', '/KWin', 'org.kde.KWin', 'supportInformation')
+        return _kwin_outputs(str(info[0])) if info else []
     data = json.loads(r.stdout)
     outs: List[Output] = []
     for o in data.get('outputs', []):
@@ -352,7 +362,7 @@ def set_scale(output: str, scale: float) -> bool:
     # kscreen-doctor accepts a dotted form: output.<name>.scale.<value>
     val = ('%g' % scale)
     r = _kscreen(f'output.{output}.scale.{val}')
-    return r.returncode == 0
+    return r is not None and r.returncode == 0
 
 
 # ---------------------------------------------------------------------------

@@ -99,9 +99,9 @@ busy_start() {
 busy_stop() {
     [ -n "$_BUSY" ] || return 0
     case "$UI" in
-        kdialog) local q
-                 q="$(command -v qdbus6 || command -v qdbus || true)"
-                 [ -n "$q" ] && "$q" $_BUSY close >/dev/null 2>&1 ;;
+        kdialog) local pid="${_BUSY%% *}"       # "org.kde.kdialog-PID /ProgressDialog"
+                 pid="${pid##*-}"
+                 case "$pid" in ''|*[!0-9]*) ;; *) kill "$pid" 2>/dev/null ;; esac ;;
         zenity)  kill "$_BUSY" 2>/dev/null ;;
     esac
     _BUSY=""

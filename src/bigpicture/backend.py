@@ -2006,8 +2006,8 @@ class Backend(QObject):
     @Slot()
     def activateWindow(self):
         """Bring the launcher back to the front. A Wayland client can't
-        unminimize or focus itself, so ask KWin (off the GUI thread: it shells
-        out to qdbus6)."""
+        unminimize or focus itself, so ask KWin (off the GUI thread: it
+        waits for the answer)."""
         threading.Thread(target=ws.activate_pid_window, args=(os.getpid(),),
                          daemon=True).start()
 

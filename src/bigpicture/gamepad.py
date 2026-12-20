@@ -1,7 +1,7 @@
 """Gamepad navigation input for the Big Picture UI.
 
-Reads controllers through SDL2's GameController API (ctypes against the
-system libSDL2, so no python3-sdl2 dependency). SDL's mapping database gives
+Reads controllers through SDL2's GameController API (ctypes against
+libSDL2, see sdl_lib.py, so no python3-sdl2 dependency). SDL's mapping database gives
 every pad the same A/B/X/Y/D-pad layout, which the raw /dev/input/js* API
 does not.
 
@@ -26,6 +26,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal, Property
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'host'))
+import sdl_lib
 from controllers import hidraw_node, index_for_device_node, list_controllers
 
 SDL_INIT_GAMECONTROLLER = 0x00002000
@@ -73,7 +74,7 @@ class _GUID(ctypes.Structure):
 
 
 def _load_sdl():
-    name = ctypes.util.find_library('SDL2-2.0') or 'libSDL2-2.0.so.0'
+    name = sdl_lib.name()
     sdl3_error = _preload_sdl3()
     if sdl3_error:
         # Real SDL2 doesn't need SDL3; sdl2-compat would kill us. Find out

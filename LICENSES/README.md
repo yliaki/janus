@@ -24,6 +24,7 @@ keeps its own licence; bundling it with Janus doesn't change that.
 | PySide6-Essentials + shiboken6 6.11.2 (Qt for Python, with the Qt 6.11.2 libraries) | `pylib/PySide6/`, `pylib/shiboken6/` | LGPL-3.0 (or GPL-2.0/3.0) | [LGPL-3.0.txt](LGPL-3.0.txt) + [GPL-3.0.txt](GPL-3.0.txt) | https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.11.2-src/ and https://download.qt.io/official_releases/qt/6.11/6.11.2/single/ |
 | Third-party code inside Qt (harfbuzz, freetype, libpng, pcre2, ...) | inside the Qt libraries | various | [Qt-6.11-third-party.txt](Qt-6.11-third-party.txt) (component list; full texts on Qt's pages) | https://doc.qt.io/qt-6.11/licenses-used-in-qt.html |
 | python-xlib 0.33 | `pylib/Xlib/` | LGPL-2.1 | `pylib/python_xlib-0.33.dist-info/LICENSE` | https://github.com/python-xlib/python-xlib |
+| [SDL](https://libsdl.org/) 2.32.10 (from the pysdl2-dll wheel) | `pylib/sdl2dll/` | Zlib | `pylib/pysdl2_dll-2.32.10.dist-info/licenses/` | https://github.com/libsdl-org/SDL |
 | six 1.17.0 | `pylib/six.py` | MIT | `pylib/six-1.17.0.dist-info/LICENSE` | https://github.com/benjaminp/six |
 
 All binaries are unmodified upstream builds. The LGPL libraries are loaded as

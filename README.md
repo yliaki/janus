@@ -55,7 +55,7 @@ Download the latest release from <https://janus-split-screen.org>.
 
 - **Any distribution:** unzip `janus-split-screen-<version>.zip` and run
   `install.sh` (double-click it, or `bash install.sh`). It installs for your
-  user only (`~/.local/opt/janus`, no root, Qt included), adds "Janus Split
+  user only (`~/.local/opt/janus`, no root, Qt and SDL2 included), adds "Janus Split
   Screen" and "Janus Big Picture" to the application menu along with the
   commands `janus`, `janus-bigpicture`, `janus-cli` and `janus-steam-shortcut`,
   and offers to add Big Picture to Steam.

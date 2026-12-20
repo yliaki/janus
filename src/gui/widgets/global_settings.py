@@ -271,7 +271,7 @@ class GlobalSettings(QWidget):
         self._osk_enabled.setEnabled(False)
         self._osk_enabled.setToolTip(
             "Not available yet: the OSK renders as an X11 override-redirect "
-            "surface positioned over the gamescope window via xdotool, but "
+            "surface positioned over the gamescope window, but "
             "native Wayland gamescope windows are invisible to X11 tooling.")
 
     # ------------------------------------------------------------------ build

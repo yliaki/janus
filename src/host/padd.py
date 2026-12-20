@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sdl_lib  # noqa: E402
 
 JANUS_PHYS_PREFIX = 'janus/'
 RUN_ROOT = Path.home() / '.local' / 'share' / 'janus' / 'run'
@@ -243,7 +244,7 @@ class SDLGUID(ctypes.Structure):
 
 
 def load_sdl():
-    """System libSDL2 via ctypes (libSDL3 first: sdl2-compat exits the
+    """libSDL2 (sdl_lib.py) via ctypes (libSDL3 first: sdl2-compat exits the
     process if it can't load it — see bigpicture/gamepad.py)."""
     for name in (ctypes.util.find_library('SDL3'), 'libSDL3.so.0'):
         if name:
@@ -252,7 +253,7 @@ def load_sdl():
                 break
             except OSError:
                 pass
-    lib = ctypes.CDLL(ctypes.util.find_library('SDL2-2.0') or 'libSDL2-2.0.so.0')
+    lib = ctypes.CDLL(sdl_lib.name())
     P, I, C = ctypes.c_void_p, ctypes.c_int, ctypes.c_char_p
     sig = {
         'SDL_SetHint': (I, [C, C]), 'SDL_Init': (I, [ctypes.c_uint32]),
