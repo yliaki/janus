@@ -1157,7 +1157,7 @@ class Backend(QObject):
                         'description': str(spec.get('description', '')),
                         'type': typ, 'display': display,
                         'text': '' if val is None else str(val),
-                        'group': 'Game'})
+                        'group': str(spec.get('group') or 'Game')})
         if self._setup_script is not None:
             st = nonsteam.setup_status(self._setup_script)
             for key, spec in nonsteam.menu_actions(self._setup_script):
@@ -1793,6 +1793,10 @@ class Backend(QObject):
         self._on_all_finished()
 
     def _on_all_finished(self):
+        if self._appid is not None:     # the handler may have saved options (changed in the game)
+            saved = self._load_config().script_options
+            self._option_values = {k: saved.get(k, v) for k, v in self._option_values.items()}
+            self.optionsChanged.emit()
         if self._running:
             self._running = False
             self.runningChanged.emit()

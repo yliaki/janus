@@ -286,8 +286,9 @@ Logging & options:
   the game is still usable. Palworld errors from every instance's `play`
   when its dedicated server is selected but not installed, so no instance
   starts (one dialog: identical messages are shown once).
-- `Janus.addOption(key, {label, description?, type, choices?, default})` —
-  declare a per-game option. `type`: `"choice"` (validates against
+- `Janus.addOption(key, {label, description?, type, choices?, default, group?})` —
+  declare a per-game option. `group`: a heading to list it under (keep the
+  options of one group together; none = "Game"). `type`: `"choice"` (validates against
   `choices`), `"bool"` (`1/true/yes/on`), `"int"`, `"string"`. Load-time
   only. Users set values with `-o key=value` (repeatable); resolved values
   appear in `ctx.options` / `Janus.getOption(key)`. Unknown `-o` keys warn

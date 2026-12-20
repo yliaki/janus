@@ -754,6 +754,7 @@ class MainWindow(QMainWindow):
 
         # Auto-save config for this game
         self._presets.save_game(config.appid, config)
+        self._options_at_launch = (config.appid, dict(config.script_options))
 
         self._process_bar.set_running(True)
         # Reset & show the lobby panel rows
@@ -1023,6 +1024,14 @@ class MainWindow(QMainWindow):
     def _on_all_finished(self):
         self._stop_join_watch()
         self._process_bar.set_running(False)
+        # Options the handler saved meanwhile (changed in the game).
+        appid, before = getattr(self, '_options_at_launch', (None, {}))
+        saved = self._presets.load_game(appid) if appid is not None and appid == self._appid else None
+        changed = {k: v for k, v in saved.script_options.items() if before.get(k) != v} if saved else {}
+        if changed:
+            self._global_settings.set_script_options(
+                self._script_info['specs'],
+                {**self._global_settings.get_option_values(), **changed})
 
     def closeEvent(self, event):
         # Auto-save current game config

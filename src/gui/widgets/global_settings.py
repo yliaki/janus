@@ -575,7 +575,13 @@ class GlobalSettings(QWidget):
             self._options_form.removeRow(0)
         self._opt_widgets = {}
         values = values or {}
+        group = None
         for key, spec in specs or []:
+            if spec.get('group') and spec['group'] != group:
+                head = QLabel(str(spec['group']))
+                head.setStyleSheet("font-weight: bold; margin-top: 10px;")
+                self._options_form.addRow(head)
+            group = spec.get('group')
             typ = spec.get('type', 'string')
             val = values.get(key, spec.get('default'))
             if typ == 'choice':
