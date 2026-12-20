@@ -250,7 +250,7 @@ KNOWN_SHEET_FIELDS = {
     'unrealUiScale', 'unrealUiFit', 'sideBySideFirst',
     'reflow', 'lateJoin', 'resizeGame', 'keyboardMouse', 'uiScaleDefault',
     'minRenderHeight', 'oskFocusClicks', 'localMultiplayer', 'mirror', 'unityRunInBackground',
-    'hostPlayer', 'hostNote',
+    'hostPlayer', 'hostNote', 'gracefulStop', 'localJoin',
 }
 
 HOOK_NAMES = {
@@ -259,6 +259,8 @@ HOOK_NAMES = {
     'onInstanceExit', 'onStop',
     # dynamic players: a game's tile changed size (resize.py)
     'onResize',
+    # Game.localJoin: somebody is about to join the one running game
+    'onPlayerJoin',
     # non-Steam games (nonsteam.py)
     'setupCheck', 'owner', 'art',
     # profile menus (save_info.py)

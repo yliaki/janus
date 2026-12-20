@@ -28,7 +28,7 @@ import steam_input
 from controllers import list_controllers
 from pad_matcher import PadMatcher
 import controller_input as im
-from janus_procs import kill_janus_processes
+from janus_procs import close_gracefully, kill_janus_processes
 
 
 @dataclass
@@ -138,8 +138,8 @@ def launch_split_session(
     # unknown or used twice.
     session_profiles = profiles.resolve_session(
         [(t.profile, i + 1) for i, t in enumerate(tiles)])
-    players = [{'instance': i + 1, 'profile': p.ctx()}
-               for i, p in enumerate(session_profiles)]
+    players = [{'instance': i + 1, 'profile': p.ctx(), 'posX': t.x, 'posY': t.y}
+               for i, (t, p) in enumerate(zip(tiles, session_profiles))]
 
     controllers = list_controllers()
     ctrl_by_index = {c.index: c for c in controllers}
@@ -317,6 +317,8 @@ def launch_split_session(
                 # Ctrl-C, or SIGTERM (WaylandSession turns it into this) — also
                 # in the middle of the staggered launch.
                 print("\n[janus] Stopping all instances...", flush=True)
+                if script is not None:
+                    close_gracefully(script.get('gracefulStop'))
                 _terminate_started()
                 killed = kill_janus_processes()
                 if killed:

@@ -1726,7 +1726,15 @@ class Backend(QObject):
         """How a free controller joins the running session ('' = it can't)."""
         if not self._running or self._launcher.join_problem():
             return ''
+        if self._launcher.is_local_session():
+            return 'Press Start on a free controller to join'
         return 'Hold Start on a free controller to join'
+
+    def joinHold(self) -> float:
+        """Seconds. Into one game for everybody a press is enough: nothing is
+        started for it, and B on the game's own screen takes it back."""
+        from .gamepad import JOIN_HOLD_SECONDS
+        return 0.0 if self._launcher.is_local_session() else JOIN_HOLD_SECONDS
 
     @Slot(int)
     def padHeldStart(self, js):
@@ -1735,8 +1743,8 @@ class Backend(QObject):
         tiles re-flow."""
         if not self._running:
             return
-        active = self._launcher.active_instances()
-        if any(c.controller_index == js for c in active):
+        controllers, taken = self._launcher.playing()
+        if js in controllers:
             return                         # already playing (Switch pads read via hidraw)
         pad = next((p for p in self._pads if p['js'] == js), None)
         if pad is None:
@@ -1746,16 +1754,23 @@ class Backend(QObject):
             print(f'[bigpicture] join refused: {problem}', flush=True)
             self._show_message('warning', problem, lambda: None)
             return
-        profile = self._default_profile(pad, {c.profile_id for c in active})
+        profile = self._default_profile(pad, taken)
         try:
             index = self._launcher.join_pad(js, profile)
         except (ValueError, KeyError) as e:
             print(f'[bigpicture] join failed: {e}', flush=True)
             self._show_message('error', f"The new player couldn't join: {e}", lambda: None)
             return
+        names = {p.id: self._profile_name(p) for p in profiles.load()}
+        if self._launcher.is_local_session():
+            self._rows.append({
+                'number': index, 'js': js, 'status': 'Joined', 'lobby': '',
+                'name': names.get(profile, '') + '  ·  ' + short_pad_name(
+                    pad['name'], pad['vid'], pad['pid'])})
+            self._joined(pad, profile)
+            return
         cfg = self._launcher.instance_config(index)
         number = cfg.instance_number
-        names = {p.id: self._profile_name(p) for p in profiles.load()}
         for r in self._rows:               # a leaver's old row, if they came back
             if r['number'] == number:
                 r['number'] = 0            # hidden on the running screen
@@ -1765,9 +1780,12 @@ class Backend(QObject):
         if index in self._launcher._pending_autojoin:
             row['status'] = "Waiting for P1's lobby…"
         self._rows[index:index + 1] = [row]
+        self._joined(pad, profile)
+
+    def _joined(self, pad, profile):
         profiles.remember_pads({pad_key(pad): profile})
         # On the players screen afterwards too.
-        if not self._player(js) and len(self._players) < MAX_PLAYERS:
+        if not self._player(pad['js']) and len(self._players) < MAX_PLAYERS:
             self._players.append(dict(pad, number=len(self._players) + 1,
                                       seat=len(self._players), set_at=-1e9,
                                       missing_since=None, profile=profile))
@@ -1782,6 +1800,12 @@ class Backend(QObject):
         if not self._running or not 0 <= index < len(self._rows):
             return
         row = self._rows[index]
+        if self._launcher.is_local_session():
+            self._show_message(
+                'warning', 'Everybody plays in one game, so Janus can\'t take one player '
+                'out of it. They can leave in the game itself, and join again with Start.',
+                lambda: None)
+            return
         self._show_message(
             'remove', f"Remove P{row['number']} from the session? Their game is closed.",
             lambda: self._launcher.stop_instance(index), cancel=lambda: None,

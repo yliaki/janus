@@ -825,6 +825,8 @@ class MainWindow(QMainWindow):
             print(f'[gui] join watch unavailable: {e}', flush=True)
             return
         self._join_input.enabled = False      # only the held-Start signal
+        if self._launcher.is_local_session():
+            self._join_input.join_hold = lambda: 0.0    # one game: a press will do
         self._join_input.startHeld.connect(self._on_join_request)
 
     def _stop_join_watch(self):
@@ -836,7 +838,7 @@ class MainWindow(QMainWindow):
     def _on_join_request(self, js):
         if not self._launcher.is_running():
             return
-        if any(c.controller_index == js for c in self._launcher.active_instances()):
+        if js in self._launcher.playing()[0]:
             return                  # already playing
         problem = self._launcher.join_problem()
         if problem:

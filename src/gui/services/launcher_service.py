@@ -19,9 +19,10 @@ import steam_input
 from pad_matcher import PadMatcher
 import wayland_session as ws
 from split_session import gamescope_size_args, render_size, effective_render_scale
-from janus_procs import (JANUS_PROC_MARKER, janus_launched_pids, kill_janus_processes,
+from janus_procs import (JANUS_PROC_MARKER, close_gracefully, janus_launched_pids, kill_janus_processes,
                          kill_instance_processes)
 import layouts
+import local_multiplayer
 import resize
 import perf
 import focus_pads
@@ -68,7 +69,7 @@ class InstanceWorker(QObject):
                  num_players=1, exe_name=None, launch_command=None,
                  wmclass=None, rate=60,
                  controller_vid=0, controller_pid=0, controller_name=None,
-                 script=None, profile_id=None, players=None,
+                 script=None, profile_id=None, players=None, spare_pads=0,
                  render_scale=100, upscale_filter='linear',
                  upscale_sharpness=2, input_nodes=None, nested=None,
                  fps_limit=None):
@@ -117,6 +118,7 @@ class InstanceWorker(QObject):
         self.rate = rate                # gamescope -r / -o (no unfocused throttle)
         self.profile_id = profile_id    # resolved player profile (profiles.py)
         self.players = players or []    # whole session: [{'instance', 'profile'}]
+        self.spare_pads = spare_pads    # Game.localJoin
         self._proc = None
 
     def run(self):
@@ -199,7 +201,8 @@ class InstanceWorker(QObject):
                             'height': render_h,
                             'posX': self.pos_x, 'posY': self.pos_y,
                             'numPlayers': self.num_players,
-                            'players': self.players},
+                            'players': self.players,
+                            'sparePads': self.spare_pads},
                 profile=self.profile_id,
                 input_nodes=self.input_nodes,
                 fps_limit=self.fps_limit,
@@ -342,6 +345,7 @@ class LauncherService(QObject):
         self._order: list[int] = []
         self._reflow = False
         self._late_join = False
+        self._local = None
         self._input_mode = None
         self._host_lobby = None
         self._monitors = []
@@ -549,11 +553,19 @@ class LauncherService(QObject):
 
         self.stop_all()
         input_nodes = None
+        # Game.localMultiplayer: one game for everybody (see below). The
+        # players in it, {number: (controller index, profile id)}.
+        local = script is not None and bool(script.get('localMultiplayer'))
+        self._local = {cfg.instance_number: (cfg.controller_index, p.id)
+                       for cfg, p in zip(instances_config, session_profiles)} if local else None
+        spares = local_multiplayer.spare_numbers(
+            script, [cfg.instance_number for cfg in instances_config],
+            input_mode == im.JANUS) if local else []
         if input_mode == im.JANUS:
             try:
                 self._pad_daemon = im.start_daemon(
                     appid, [(cfg.instance_number, cfg.controller_index)
-                            for cfg in instances_config], verbose)
+                            for cfg in instances_config], verbose, spares)
             except PadDaemonError as e:
                 raise ValueError(f"Janus input couldn't start: {e}") from e
             input_nodes = self._pad_daemon.nodes
@@ -561,10 +573,12 @@ class LauncherService(QObject):
         # (player 1's profile) runs across every player's tiles and gets
         # every player's pad, in player order (local_multiplayer.py).
         num_players = len(instances_config)  # before localMultiplayer merges them
-        if script is not None and script.get('localMultiplayer') and len(instances_config) > 1:
-            import local_multiplayer
+        players = [{'instance': cfg.instance_number, 'profile': p.ctx(),
+                    'posX': cfg.pos_x, 'posY': cfg.pos_y}
+                   for cfg, p in zip(instances_config, session_profiles)]
+        if local and (len(instances_config) > 1 or spares):
             instances_config, input_nodes = local_multiplayer.collapse(
-                instances_config, input_nodes)
+                instances_config, input_nodes, spares)
             session_profiles = session_profiles[:1]
         # Steam applies the game's Steam Input layout whatever has focus
         # (steam_input.force_layout); released in _restore_panel().
@@ -658,8 +672,8 @@ class LauncherService(QObject):
             upscale_sharpness=upscale_sharpness,
             script=script,
             profile_ids=[p.id for p in session_profiles],
-            players=[{'instance': cfg.instance_number, 'profile': p.ctx()}
-                     for cfg, p in zip(instances_config, session_profiles)],
+            players=players,
+            spare_pads=len(spares),
             input_nodes=input_nodes,
         )
 
@@ -906,6 +920,7 @@ class LauncherService(QObject):
             controller_name=getattr(cfg, 'controller_name', None),
             profile_id=c['profile_ids'][index],
             players=c['players'],
+            spare_pads=c['spare_pads'],
             input_nodes=(None if c.get('input_nodes') is None
                          # keyboardMouse: the game gets no pad, unless the
                          # handler keeps it (keepPad: pad + a few keys).
@@ -1125,6 +1140,13 @@ class LauncherService(QObject):
         """Why nobody can join the running session now ('' = they can)."""
         if self._running_count <= 0 or not hasattr(self, '_launch_common'):
             return 'No session is running.'
+        if self._local is not None:
+            if not (self._script is not None and self._script.get('localJoin')):
+                return "This game's handler doesn't allow players to join mid-session."
+            if self._pad_daemon is None:
+                return ("With Steam Input nobody can join mid-session: choose Janus input "
+                        "for this game's controllers.")
+            return '' if self._pad_daemon.spares() else 'Every place in this game is taken.'
         if not self._late_join:
             return "This game's handler doesn't allow players to join mid-session."
         limit = layouts.MAX_PLAYERS
@@ -1145,6 +1167,45 @@ class LauncherService(QObject):
     def instance_config(self, index: int):
         """The InstanceConfig of instance *index* (joiners included)."""
         return self._launch_common['instances_config'][index]
+
+    def is_local_session(self) -> bool:
+        """One game for everybody (Game.localMultiplayer)."""
+        return self._local is not None and self._running_count > 0
+
+    def playing(self) -> tuple:
+        """({controller indices}, {profile ids}) of everybody in the session."""
+        if self._local is not None:
+            return {js for js, _ in self._local.values()}, {p for _, p in self._local.values()}
+        active = self.active_instances()
+        return {c.controller_index for c in active}, {c.profile_id for c in active}
+
+    def _join_local(self, ctrl, profile_id) -> int:
+        """Into the one running game: the handler tells it who comes
+        (onPlayerJoin), then a spare virtual pad becomes theirs."""
+        number = self._pad_daemon.spares()[0]
+        c = self._launch_common
+        numbers = [*self._local, number]
+        if profile_id is None:          # the usual one for this number, if nobody plays with it
+            taken = self.playing()[1]
+            usual = profiles.resolve(None, number)
+            free = [usual] + [p for p in profiles.load() if p.id not in taken]
+            profile_id = next((p.id for p in free if p.id not in taken), None) \
+                or profiles.create(f'Player {number}').id
+        prof = profiles.resolve_session(
+            [(self._local[n][1], n) for n in self._local] + [(profile_id, number)])[-1]
+        joiner = {'instance': number, 'profile': prof.ctx()}
+        c['players'].append(joiner)
+        try:
+            self._script.invoke('onPlayerJoin', ctx={
+                **self._script_ctx_for(0), 'players': c['players'], 'player': joiner})
+            self._pad_daemon.assign_spare(number, ctrl)
+        except Exception as e:      # HandlerError, PadDaemonError
+            c['players'].remove(joiner)
+            raise ValueError(str(e)) from e
+        self._local[number] = (ctrl.index, prof.id)
+        c['num_players'] = len(numbers)
+        print(f'[launcher] P{number} ({prof.name}) joined the running game', flush=True)
+        return number
 
     def free_instance_number(self) -> int:
         """The lowest instance number no running instance uses, never 1:
@@ -1246,13 +1307,19 @@ class LauncherService(QObject):
     def join_pad(self, js: int, profile_id=None) -> int:
         """Controller *js* (controllers.py index) joins the running session as
         a new player (add_instance); *profile_id* None = the default profile
-        for its instance number. Returns the instance index; ValueError."""
-        if any(c.controller_index == js for c in self.active_instances()):
+        for its instance number. Returns the instance index (the player number
+        when everybody is in one game: is_local_session()); ValueError."""
+        problem = self.join_problem()
+        if problem:
+            raise ValueError(problem)
+        if js in self.playing()[0]:
             raise ValueError('That controller is already playing.')
         from controllers import list_controllers
         ctrl = next((c for c in list_controllers() if c.index == js), None)
         if ctrl is None:
             raise ValueError(f'No controller at index {js}.')
+        if self._local is not None:
+            return self._join_local(ctrl, profile_id)
         from ..models.config import InstanceConfig
         cfg = InstanceConfig(
             controller_index=js, instance_number=self.free_instance_number(),
@@ -1271,6 +1338,8 @@ class LauncherService(QObject):
             self._pending_autojoin.remove(index)
             self._on_instance_finished(index, -9)
             return
+        if self._script is not None:
+            close_gracefully(self._script.get('gracefulStop'), f'janus-p{index + 1}')
         n = kill_instance_processes(f'janus-p{index + 1}')
         for w in self._workers:
             if w.instance_index == index and w._proc is not None and w._proc.poll() is None:
@@ -1452,6 +1521,11 @@ class LauncherService(QObject):
         # let it abort first so onStop/finish() can run.
         if self._script is not None:
             self._script.release_waiters()
+            # Let the game save before it is killed (Game.gracefulStop).
+            if self._running_count > 0:
+                n = close_gracefully(self._script.get('gracefulStop'))
+                if n:
+                    print(f'[launcher] Stop All: asked {n} game process(es) to close', flush=True)
         self._finish_script()
         self._lobby_watcher.stop()
         self._stop_osk()

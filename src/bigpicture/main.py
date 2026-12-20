@@ -122,6 +122,7 @@ def main():
     ctx.setContextProperty('backend', backend)
     ctx.setContextProperty('gamepad', gamepad)
     gamepad.startHeld.connect(backend.padHeldStart)   # join a running session
+    gamepad.join_hold = backend.joinHold
     gamepad.startInactive.connect(backend.padStartInactive)   # Start: back to Janus
     ctx.setContextProperty('padSetup', pad_setup)
     pad_setup.mappingsChanged.connect(backend.optionsChanged)   # rows show them

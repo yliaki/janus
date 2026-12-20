@@ -30,9 +30,24 @@ def merged_nodes(order: Sequence[int], nodes: Optional[Dict[int, List[str]]]) ->
     return out
 
 
-def collapse(instances_config: list, input_nodes: Optional[Dict[int, List[str]]]):
+def spare_numbers(script, taken: Sequence[int], janus_input: bool) -> List[int]:
+    """Game.localJoin: the player numbers still free in the one game, up to
+    Game.maxPlayers (default 4, at most 4: the hook allows 8 device nodes).
+    Each gets a virtual pad from the start, which a late joiner takes over."""
+    if not janus_input or script is None or not script.get('localJoin'):
+        return []
+    try:
+        most = min(4, int(script.get('maxPlayers') or 4))
+    except (TypeError, ValueError):
+        most = 4
+    return [n for n in range(1, most + 1) if n not in taken]
+
+
+def collapse(instances_config: list, input_nodes: Optional[Dict[int, List[str]]],
+             spares: Sequence[int] = ()):
     """GUI sessions: InstanceConfig list -> ([one config over all tiles of
-    player 1's monitor], input_nodes with that instance holding every pad)."""
+    player 1's monitor], input_nodes with that instance holding every pad,
+    the *spares* last)."""
     first = instances_config[0]
     same = [c for c in instances_config
             if getattr(c, 'monitor_name', None) == getattr(first, 'monitor_name', None)]
@@ -40,7 +55,7 @@ def collapse(instances_config: list, input_nodes: Optional[Dict[int, List[str]]]
                                 for c in same])
     one = copy(first)
     one.pos_x, one.pos_y, one.gamescope_width, one.gamescope_height = x, y, w, h
-    order = [c.instance_number for c in instances_config]
+    order = [c.instance_number for c in instances_config] + list(spares)
     if input_nodes is not None:
         input_nodes = dict(input_nodes)
         input_nodes[first.instance_number] = merged_nodes(order, input_nodes)

@@ -78,7 +78,7 @@ def pad_warnings(mode: str, controllers: Iterable, probed=None) -> List[str]:
     return out
 
 
-def start_daemon(game_key, assignments, verbose: bool = False):
+def start_daemon(game_key, assignments, verbose: bool = False, spares=()):
     """Start the session's input daemon (padd.py) for *assignments*
     [(instance number, controller index)]; returns the running PadDaemon
     (its .nodes: {instance: [/dev/input nodes]}). Raises padd.PadDaemonError."""
@@ -91,6 +91,6 @@ def start_daemon(game_key, assignments, verbose: bool = False):
         if c is None:
             raise PadDaemonError(f'No controller at index {index} (unplugged?)')
         players.append((instance, c))
-    daemon = PadDaemon(game_key, players, verbose)
+    daemon = PadDaemon(game_key, players, verbose, spares)
     daemon.start()
     return daemon

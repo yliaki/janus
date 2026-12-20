@@ -72,6 +72,7 @@ _EVENT = struct.Struct('llHHi')
 
 # xpad's wired Xbox 360 pad
 XPAD_KEYS = (0x130, 0x131, 0x133, 0x134, 0x136, 0x137, 0x13a, 0x13b, 0x13c, 0x13d, 0x13e)
+START = 0x13b
 XPAD_ABS = ((0x00, -32768, 32767, 16, 128), (0x01, -32768, 32767, 16, 128),
             (0x03, -32768, 32767, 16, 128), (0x04, -32768, 32767, 16, 128),
             (0x02, 0, 255, 0, 0), (0x05, 0, 255, 0, 0),
@@ -439,6 +440,9 @@ class Remapper:
                                      iid=None, hid_fd=None, swap=pad_mappings.positional(
                                          p['vid'], p['pid'])))
         self.by_iid: Dict[int, dict] = {}
+        # A player who joined a running game (JANUS_PADD_GREET): the game sees
+        # their Start, which was pressed before their pad reached it.
+        self.greet = os.environ.pop('JANUS_PADD_GREET', '')
         self.sdl = load_sdl()
         init_sdl(self.sdl)
         self.sdl.SDL_GameControllerEventState(1)
@@ -525,6 +529,10 @@ class Remapper:
         if ident['vid'] == NINTENDO_VID:
             self._open_hidraw(p, path)
         self._sync(p)
+        if self.greet == str(p['player']):
+            self.greet = ''
+            p['out'].write([(EV_KEY, START, 1)])
+            p['greet_until'] = time.monotonic() + 0.15
         self._refresh_sdl_fds()
         _log(f'P{p["player"]}: attached {path} ({sdl.SDL_GameControllerName(gc).decode()})')
         self._write_status()
@@ -593,7 +601,7 @@ class Remapper:
         pad gets no "released" event (seen as a D-pad stuck after a remapper
         restart)."""
         for p in self.players:
-            if p['gc'] is None or p.get('via') == 'hidraw':
+            if p['gc'] is None or p.get('via') == 'hidraw' or p.get('greet_until'):
                 continue
             out = p['out']
             want = self._desired(p)
@@ -656,6 +664,16 @@ class Remapper:
                 self._drain(ev)
             if not ready:
                 self._reconcile()
+            self._end_greeting()
+
+    def _end_greeting(self):
+        """Start as it really is again, also while the pads are never quiet."""
+        for p in self.players:
+            if p.get('greet_until') and time.monotonic() >= p['greet_until']:
+                p['greet_until'] = None
+                if p['gc'] is not None:
+                    p['out'].write([(EV_KEY, START, int(bool(
+                        self.sdl.SDL_GameControllerGetButton(p['gc'], 6))))])
 
     def _drain(self, ev):
         sdl = self.sdl
@@ -708,19 +726,19 @@ def cmd_serve(args):
         fds[p['player']] = fd
         p['outputs'] = nodes
         _log(f'P{p["player"]}: virtual Xbox pad {" ".join(nodes)} '
-             f'for {p["name"]} ({p["node"]})')
+             + ('(spare)' if p.get('spare') else f'for {p["name"]} ({p["node"]})'))
     for p in config['players']:
         add(p)
     wait_accessible([n for p in config['players'] for n in p['outputs']])
     # The remapper skips these nodes (not some player's physical pad).
     Path(args.config).write_text(json.dumps(config))
-    rev = 0
+    rev, greet = 0, ''
 
     def change_players():
         """Dynamic players: the session's new player list is in the request
         file. New players get a virtual pad, gone ones lose theirs (their
         physical pad is released: it can join again)."""
-        nonlocal rev
+        nonlocal rev, greet
         try:
             req = json.loads(Path(args.config + '.request').read_text())
         except (OSError, ValueError) as e:
@@ -732,6 +750,12 @@ def cmd_serve(args):
             if p['player'] not in want:
                 os.close(fds.pop(p['player']))
                 _log(f'P{p["player"]}: left; virtual pad removed, {p["name"]} released')
+        for p in keep:                  # a spare pad gets its player
+            if p.get('spare') and not want[p['player']].get('spare'):
+                del p['spare']
+                p.update(want[p['player']])
+                greet = str(p['player'])
+                _log(f'P{greet}: {p["name"]} ({p["node"]}) joins')
         have = {p['player'] for p in keep}
         new = [dict(p) for n, p in want.items() if n not in have]
         for p in new:
@@ -793,6 +817,8 @@ def cmd_serve(args):
         if child is None:
             env = dict(os.environ, JANUS_PADD_FDS=','.join(
                 f'{k}:{v}' for k, v in fds.items()))
+            if greet:
+                env['JANUS_PADD_GREET'], greet = greet, ''   # this once
             child = subprocess.Popen(
                 [sys.executable, __file__, 'remap', '--config', args.config,
                  '--status', args.status], pass_fds=list(fds.values()), env=env)
@@ -858,9 +884,14 @@ class PadDaemon:
     ControllerInfo)]. start() returns {player: [/dev/input nodes]} — the
     nodes that player's instance may see."""
 
-    def __init__(self, game_key, players, verbose: bool = False):
+    def __init__(self, game_key, players, verbose: bool = False, spares=()):
+        """*spares*: player numbers that get a virtual pad nobody plays with
+        yet (assign_spare). A game sees only the devices that were there when
+        it started, so this is how one gets another player later."""
         self.game_key = str(game_key)
         self.players = [self._player(number, c) for number, c in players]
+        self.players += [{'player': int(n), 'spare': True, 'node': '', 'vid': 0, 'pid': 0,
+                          'uniq': '', 'phys': '', 'name': ''} for n in spares]
         self._rev = 0
         self.verbose = verbose
         self.proc: Optional[subprocess.Popen] = None
@@ -941,7 +972,10 @@ class PadDaemon:
         wanted = []
         for number, c in players:
             number = int(number)
-            wanted.append(current.get(number) or self._player(number, c))
+            old = current.get(number)
+            if old is None or (c is not None and old.get('spare')):
+                old = self._player(number, c)
+            wanted.append(old)
         self.players = wanted
         self._rev += 1
         req = Path(str(self.config_path) + '.request')
@@ -970,6 +1004,23 @@ class PadDaemon:
         if int(number) not in nodes:
             raise PadDaemonError(self._failure(f'no virtual pad for P{number}'))
         return nodes[int(number)]
+
+    def spares(self) -> List[int]:
+        """The player numbers whose virtual pad is still free."""
+        return sorted(p['player'] for p in self.players if p.get('spare'))
+
+    def assign_spare(self, number: int, controller):
+        """*controller* drives the spare pad *number* from now on; the game
+        sees Start pressed on it."""
+        if int(number) not in self.spares():
+            raise PadDaemonError(f'P{number} has no spare virtual pad')
+        before = list(self.players)
+        try:
+            self.set_players([(p['player'], controller if p['player'] == int(number) else None)
+                              for p in self.players])
+        except PadDaemonError:
+            self.players = before
+            raise
 
     def remove_player(self, number: int):
         """A player left mid-session: their pad is released (they can join again)."""

@@ -2197,6 +2197,8 @@ def launch_steam_game(
             # launcher knows them (GUI, Big Picture, steam-split).
             'players': meta.get('players') or [
                 {'instance': instance, 'profile': player.ctx()}],
+            # Game.localJoin: controllers the game sees that nobody plays with yet.
+            'sparePads': meta.get('sparePads') or 0,
             'saveRoot': str(player.data_dir(appid)),
             'profilesDir': str(profiles.DATA_DIR),
             'controller': {'index': controller, 'vid': controller_vid,

@@ -252,6 +252,8 @@ class GamepadInput(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._enabled = True
+        # How long Start is held to join, asked while it is down.
+        self.join_hold = lambda: JOIN_HOLD_SECONDS
         self._pads: dict[int, _Pad] = {}      # SDL instance id -> pad
         self._hid: dict[int, _HidPad] = {}    # controller index -> Switch pad
         self._known_js: set[int] = set()
@@ -538,7 +540,7 @@ class GamepadInput(QObject):
             pad.start_since = None
         elif pad.start_since is None:
             pad.start_since = now
-        elif pad.start_since != -1 and now - pad.start_since >= JOIN_HOLD_SECONDS:
+        elif pad.start_since != -1 and now - pad.start_since >= self.join_hold():
             pad.start_since = -1               # once per hold
             self.startHeld.emit(pad.js_index)
 

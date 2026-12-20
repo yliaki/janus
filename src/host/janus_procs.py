@@ -47,6 +47,55 @@ def janus_launched_pids(marker: bytes = JANUS_PROC_MARKER) -> list[int]:
     return pids
 
 
+def close_gracefully(spec, wmclass: str = '', marker: bytes = JANUS_PROC_MARKER) -> int:
+    """Game.gracefulStop = {match, seconds}: before a session is killed, ask the
+    game to close (SIGTERM) and give it time to save.
+
+    *match* is a part of the game's command line; only Janus-launched processes
+    are asked, with *wmclass* only those of that tile. Waits until they are gone,
+    at most *seconds* (default 10, never more than 30). Returns how many were
+    asked. The caller still kills whatever is left."""
+    if not isinstance(spec, dict) or not str(spec.get('match') or ''):
+        return 0
+    match = str(spec['match']).encode()
+    tile = f'SDL_VIDEO_X11_WMCLASS={wmclass}\0'.encode() if wmclass else b''
+    try:
+        seconds = min(30.0, max(0.0, float(spec.get('seconds', 10))))
+    except (TypeError, ValueError):
+        seconds = 10.0
+
+    def matches(pid: int) -> bool:
+        try:
+            with open(f'/proc/{pid}/cmdline', 'rb') as fh:
+                argv = fh.read().split(b'\0')
+            # gamescope and other wrappers have the game's command line in theirs.
+            exe = os.path.basename(argv[0])
+            if exe.startswith((b'gamescope', b'bwrap', b'pv-')) or exe in (b'sh', b'bash', b'env'):
+                return False
+            if match not in b' '.join(argv):
+                return False
+            if tile:
+                with open(f'/proc/{pid}/environ', 'rb') as fh:
+                    return tile in fh.read()
+            return True
+        except OSError:
+            return False
+
+    asked = []
+    for pid in janus_launched_pids(marker):
+        if not matches(pid):
+            continue
+        try:
+            os.kill(pid, signal.SIGTERM)
+            asked.append(pid)
+        except OSError:
+            pass
+    deadline = time.monotonic() + seconds
+    while any(matches(pid) for pid in asked) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return len(asked)
+
+
 def kill_janus_processes(marker: bytes = JANUS_PROC_MARKER,
                           timeout: float = 2.0) -> int:
     """SIGKILL every Janus-launched process, looping until none remain (or
