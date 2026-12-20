@@ -958,8 +958,8 @@ class PadDaemon:
             tail = []
         hint = ''
         if any('uinput' in l and ('Permission' in l or 'denied' in l) for l in tail):
-            hint = ('\n\n/dev/uinput isn\'t writable. Steam\'s udev rules '
-                    '(steam-devices) give it to the logged-in user.')
+            hint = ('\n\n/dev/uinput isn\'t writable. Start Janus again: it offers '
+                    'to fix this. (Steam\'s udev rules, steam-devices, do it too.)')
         return f'{what}.\n' + '\n'.join(tail) + hint
 
     def set_players(self, players, timeout: float = 10.0) -> Dict[int, List[str]]:

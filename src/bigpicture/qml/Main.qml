@@ -39,7 +39,7 @@ Window {
                 msgScroll.scrollBy((btn === "down" ? 1 : -1) * Theme.px(120))
                 return
             }
-            if (lvl === "launch" || lvl === "launch-warning" || lvl === "setup" || lvl === "choice" || lvl === "remove" || lvl === "update") {
+            if (lvl === "launch" || lvl === "launch-warning" || lvl === "setup" || lvl === "fix" || lvl === "choice" || lvl === "remove" || lvl === "update") {
                 if (btn === "a") backend.dismissMessage()
                 else if (btn === "b") backend.cancelMessage()
             } else if (btn === "a" || btn === "b" || btn === "start")
@@ -163,9 +163,9 @@ Window {
     Rectangle {
         id: msgPopup
         readonly property string level: backend.messageLevel
-        readonly property bool question: level === "launch" || level === "launch-warning" || level === "setup" || level === "choice" || level === "remove" || level === "update"
+        readonly property bool question: level === "launch" || level === "launch-warning" || level === "setup" || level === "fix" || level === "choice" || level === "remove" || level === "update"
         readonly property color tone: level === "error" ? Theme.danger
-                                    : level === "launch" || level === "setup" || level === "busy"
+                                    : level === "launch" || level === "setup" || level === "fix" || level === "busy"
                                       || level === "info" || level === "update" ? Theme.accent : Theme.warning
         anchors.fill: parent
         visible: backend.messageText !== ""
@@ -190,9 +190,11 @@ Window {
                     text: msgPopup.level === "error" ? "Error"
                         : msgPopup.level === "launch" ? "Before you play " + backend.gameName
                         : msgPopup.level === "setup" ? "Set up " + backend.gameName
+                        : msgPopup.level === "fix" ? "Something is missing"
                         : msgPopup.level === "choice" ? "Controller input"
                         : msgPopup.level === "remove" ? "Remove a player"
-                        : msgPopup.level === "busy" || msgPopup.level === "info" ? backend.gameName
+                        : msgPopup.level === "busy" || msgPopup.level === "info"
+                          ? (backend.gameName || "Janus Split Screen")
                         : msgPopup.level === "update" ? "Janus update available"
                         : "Warning"
                     color: msgPopup.tone
@@ -229,7 +231,7 @@ Window {
                         visible: msgPopup.level !== "busy"
                         label: msgPopup.level === "launch" ? "Play"
                              : msgPopup.level === "launch-warning" ? "Play anyway"
-                             : msgPopup.level === "setup" || msgPopup.level === "choice"
+                             : msgPopup.level === "setup" || msgPopup.level === "fix" || msgPopup.level === "choice"
                                || msgPopup.level === "remove" || msgPopup.level === "update"
                                ? backend.messageAccept : "OK"
                     }

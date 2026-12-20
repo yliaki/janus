@@ -41,7 +41,12 @@ Edition**, which Janus sets up and launches by itself.
   | Debian 13 | `sudo apt install -t trixie-backports gamescope` (contrib) |
   | SteamOS, Bazzite | already installed |
 
-  Both UIs show an error with the right command when it's missing.
+  When it's missing, the installer and both UIs offer to install it for you:
+  your system asks for your password, then its package manager runs. On
+  SteamOS, Bazzite and Ubuntu before 26.04 they only tell you what to do.
+- **Permission to make virtual controllers** (`/dev/uinput`). Steam's
+  controller rules normally give it; when they don't, Janus offers to fix that
+  the same way.
 - **Python 3.10 or newer** (already installed on most systems).
 - Recommended for Steam games: the **Steam Linux Runtimes** (Steam → Library,
   show Tools: scout, sniper and the one your Proton uses). Steam installs most

@@ -4,7 +4,7 @@
 #
 # Checks four layers:
 #   1. Python packages   (PySide6 for the GUI, python-xlib for the focus-release daemon)
-#   2. The system        (gamescope, kscreen-doctor, SDL2)
+#   2. The system        (gamescope, kscreen-doctor, SDL2, access to /dev/uinput)
 #   3. Steam + its Linux Runtimes (the containers games run in)
 #   4. Build artifacts    (build/libjanus*.so) + the toolchain to build them
 # gamescope and the runtimes are judged by src/host/prereqs.py, which the GUIs
@@ -141,6 +141,13 @@ EOF
     report REQUIRED SDL2 ok "$sdl"
 else
     report REQUIRED SDL2 missing "reads the controllers  →  install SDL2 with your distribution's package manager ($sdl)"
+fi
+if [ "$STARTUP" -eq 0 ]; then
+    if python3 "$PREREQS" uinput >/dev/null 2>&1; then
+        report RECOMMENDED uinput ok "/dev/uinput"
+    else
+        report RECOMMENDED uinput missing "virtual controllers  →  Janus offers to fix this when it starts"
+    fi
 fi
 
 # --- 3. Steam + Steam Linux Runtimes -----------------------------------------

@@ -133,7 +133,7 @@ License: GPL-3+ with Special Font Exception
  One glyph from GNU FreeSerif. See {lib}/LICENSES/FreeFont-LICENSE.txt
 """
 
-DEB_RECOMMENDS = ['gamescope', 'python3-xlib']
+DEB_RECOMMENDS = ['gamescope', 'python3-xlib', 'pkexec']
 DEB_SUGGESTS = ['xdotool']      # Left 4 Dead 2's handler presses a button with it
 
 

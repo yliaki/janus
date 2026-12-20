@@ -17,6 +17,8 @@ Requirements
     Debian 13: enable trixie-backports (contrib), then
                                sudo apt install -t trixie-backports gamescope
     SteamOS and Bazzite already have it.
+  When it's missing, the installer offers to install it (your system asks for
+  your password).
 - Python 3.10 or newer (already installed on most systems)
 - Recommended: the Steam Linux Runtimes (Steam > Library, show Tools:
   "Steam Linux Runtime 1.0 (scout)", "3.0 (sniper)" and the one your Proton

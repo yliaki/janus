@@ -119,6 +119,12 @@ else
 
 Your settings, profiles and saves are kept in $CONFIG_HOME/janus and $DATA_HOME/janus, and the handlers you got from the handler hub in $CONFIG_HOME/janus/games."
 fi
+if [ -f /etc/udev/rules.d/70-janus-uinput.rules ]; then
+    msg+="
+
+The permission for virtual controllers stays (other programs may use it too). To remove it:
+sudo rm /etc/udev/rules.d/70-janus-uinput.rules /etc/modules-load.d/janus-uinput.conf"
+fi
 echo "$msg"
 # A PySide6 dialog may have gone with the program; the line above covers that.
 [ "$YES" -eq 1 ] || [ "$UI" = terminal ] || say info "$msg"

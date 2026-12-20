@@ -150,6 +150,54 @@ prereqs._gamescope_cache.clear()
 prereqs.find_gamescope = lambda: None
 check("isn't installed" in (prereqs.gamescope_problem() or ''), 'missing gamescope reported')
 
+# --- one-click fixes (prereqs.problems / fix) -----------------------------------
+from unittest import mock  # noqa: E402
+
+
+def script_for(osr, program='gamescope', readonly=False, have=('pacman', 'apt-get', 'dnf', 'zypper')):
+    flag = prereqs.os.ST_RDONLY if readonly else 0
+    with mock.patch.object(prereqs, '_os_release', lambda: osr), \
+            mock.patch.object(prereqs.os, 'statvfs', lambda p: mock.Mock(f_flag=flag)), \
+            mock.patch.object(prereqs.os.path, 'exists', lambda p: False), \
+            mock.patch.object(prereqs.shutil, 'which', lambda t: t if t in have else None):
+        return prereqs._package_script(program)
+
+
+check(script_for({'ID': 'manjaro', 'ID_LIKE': 'arch'}) == 'pacman -S --needed --noconfirm gamescope', 'fix: Manjaro')
+check('libkscreen' in script_for({'ID': 'arch'}, 'kscreen-doctor'), 'fix: kscreen-doctor on Arch')
+check(script_for({'ID': 'fedora'}) == 'dnf install -y gamescope', 'fix: Fedora')
+check('zypper' in script_for({'ID': 'opensuse-tumbleweed', 'ID_LIKE': 'opensuse suse'}), 'fix: openSUSE')
+check('multiverse' in script_for({'ID': 'ubuntu', 'ID_LIKE': 'debian', 'VERSION_ID': '26.04'}), 'fix: Ubuntu 26.04')
+check(script_for({'ID': 'ubuntu', 'ID_LIKE': 'debian', 'VERSION_ID': '24.04'}) == '', 'no gamescope in Ubuntu 24.04')
+check('libkscreen-bin' in script_for({'ID': 'ubuntu', 'VERSION_ID': '24.04'}, 'kscreen-doctor'),
+      'fix: kscreen-doctor on Ubuntu 24.04')
+check('-t trixie-backports' in script_for({'ID': 'debian', 'VERSION_CODENAME': 'trixie'}), 'fix: Debian 13 backports')
+check(script_for({'ID': 'steamos', 'ID_LIKE': 'arch'}, readonly=True) == '', 'no fix on a read-only system')
+check(script_for({'ID': 'nixos'}) == '' and script_for({'ID': 'arch'}, have=()) == '', 'no fix without a package manager')
+
+with tempfile.TemporaryDirectory() as t:
+    asked = Path(t) / 'asked'
+    tool = Path(t) / 'pkexec'
+    real_path = prereqs.os.environ['PATH']
+    broken = prereqs.Problem('thing', 'It is missing.', 'is needed', 'echo "no such package"; exit 3')
+    works = prereqs.Problem('other', 'Missing too.', 'is needed', f'touch {asked}')
+    env = {'PATH': f'{t}:{real_path}', 'JANUS_NESTED_KWIN': '', 'XDG_CURRENT_DESKTOP': 'KDE',
+           'GAMESCOPE_WAYLAND_DISPLAY': ''}
+    with mock.patch.dict(prereqs.os.environ, env), mock.patch.object(
+            prereqs, 'problems', lambda: [broken] + ([] if asked.exists() else [works])):
+        tool.write_text('#!/bin/sh\nexit 126\n')
+        tool.chmod(0o755)
+        check('password' in prereqs.fix([works]), 'a closed password dialog changes nothing')
+        tool.write_text('#!/bin/sh\nexec "$@"\n')
+        said = prereqs.fix([broken, works])
+        check(asked.exists() and 'thing' in said and 'other' not in said and 'no such package' in said,
+              'one failing fix is reported and does not stop the next')
+        by_hand = prereqs.Problem('hand', 'Do this yourself.', 'x')
+        check('touch' in prereqs.offer_text([works, by_hand]) and 'Do this yourself.' in
+              prereqs.offer_text([works, by_hand]), 'the offer shows the commands and what is left by hand')
+    with mock.patch.dict(prereqs.os.environ, {**env, 'JANUS_NESTED_KWIN': '1'}):
+        check(prereqs.fixable([works]) == [], 'no password dialog in Game Mode')
+
 # --- Linux vs Windows build (prereqs.build_problem) ---------------------------
 class BuildScript:
     def __init__(self, hooks=(), non_steam=False, **sheet):

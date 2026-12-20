@@ -435,6 +435,7 @@ class Backend(QObject):
     _firstRunDone = Signal(str)                   # first_run.run's error, '' = ok
     _setupMessage = Signal(str, str, object)      # level, text, done()
     _infoReady = Signal(int, object)              # generation, {profile id: line}
+    _fixDone = Signal(str)                        # prereqs.fix's error, '' = ok
     _janusUpdateFound = Signal(str)               # update_check: a newer Janus, '' = none
     janusUpdateChanged = Signal()
 
@@ -486,6 +487,8 @@ class Backend(QObject):
         self._infoReady.connect(self._on_info_ready)
         self._actionFinished.connect(self._on_action_finished)
         self._firstRunDone.connect(self._on_first_run_done)
+        self._fixDone.connect(self._on_fix_done)
+        self._after_fix = None
         self._setupMessage.connect(self._on_script_message)
         # A newer Janus (update_check.py): the last known answer at once, the
         # fresh one from checkStartup's background check.
@@ -1540,12 +1543,9 @@ class Backend(QObject):
                         f'but {why}. On SteamOS it comes with the desktop.')
             return ('Janus needs KDE Plasma (KWin) on Wayland: the game tiles '
                     'are positioned by KWin window rules.')
-        missing = ws.missing_tools()
-        if missing:
-            return 'Missing tools: ' + ', '.join(missing)
-        problem = prereqs.gamescope_problem()
-        if problem:
-            return problem
+        if ws.missing_tools() or prereqs.gamescope_problem():
+            self._offer_fixes(lambda: None)
+            return ''
 
         # Remember this player count's layout for next time.
         memory = dict(self._layout_memory)
@@ -1910,12 +1910,37 @@ class Backend(QObject):
                 overlay()
             else:
                 self._show_message('warning', prereqs.STEAM_NOT_RUNNING, overlay)
-        problem = prereqs.gamescope_problem()
-        if problem:
-            self._show_message('error', problem, steam)
-        else:
-            steam()
+        self._offer_fixes(steam)
         self._check_janus_update()
+
+    def _offer_fixes(self, then):
+        """What the system lacks (prereqs.problems), fixed if the player agrees
+        and the system's password dialog can be used; then() afterwards."""
+        found = prereqs.problems()
+        if not found:
+            then()
+        elif not prereqs.fixable(found):
+            self._show_message('error', '\n\n'.join(p.text for p in found), then)
+        else:
+            self._show_message('fix', prereqs.offer_text(found),
+                               lambda: self._run_fixes(found, then),
+                               cancel=then, accept='Fix now')
+
+    def _run_fixes(self, found, then):
+        self._after_fix = then
+        self._show_message('busy', 'Setting up your system…', lambda: None)
+        threading.Thread(target=lambda: self._fixDone.emit(prereqs.fix(found)),
+                         name='janus-system-fix', daemon=True).start()
+
+    def _on_fix_done(self, error):
+        if self._message is not None and self._message[0] == 'busy':
+            self._message = None
+            self.messageChanged.emit()
+        then, self._after_fix = self._after_fix, None
+        if error:
+            self._show_message('warning', error, then)
+        else:
+            then()
 
     # --- a newer Janus (update_check.py) ---------------------------------
 

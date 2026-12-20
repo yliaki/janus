@@ -16,6 +16,7 @@ sys.path.insert(0, str(_project_root / 'src' / 'host'))
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from src.gui import system_fixes
 from src.gui.main_window import MainWindow
 import prereqs
 
@@ -28,10 +29,8 @@ def main():
     window = MainWindow()
     window.show()
 
-    # Nothing can be launched without gamescope; say so straight away.
-    problem = prereqs.gamescope_problem()
-    if problem:
-        QMessageBox.critical(window, "gamescope is needed", problem)
+    # Nothing can be launched without gamescope; offer to fix it straight away.
+    system_fixes.offer(window)
     if not prereqs.steam_running():
         QMessageBox.warning(window, "Steam not running", prereqs.STEAM_NOT_RUNNING)
 

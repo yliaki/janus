@@ -5,7 +5,8 @@
 # Ships at the top of the zip made by scripts/package.py, next to app/. Meant
 # to be double-clicked: asks and reports through dialog boxes
 # (scripts/dialogs.sh), the terminal only when there's no desktop session.
-# Nothing needs root: the program goes to ~/.local/opt/janus, the commands to
+# The install doesn't need root (only what the system lacks does, like gamescope:
+# it offers to add that, with the system's password dialog): the program goes to ~/.local/opt/janus, the commands to
 # ~/.local/bin, menu entries to ~/.local/share/applications. Re-running it
 # (e.g. from a newer zip) replaces the installed program; your settings,
 # profiles, saves and handlers live elsewhere and are kept.
@@ -117,14 +118,25 @@ cp "$APP_DIR/packaging/handlers-README.txt" "$HANDLER_DIR/README.txt"
 
 # --- dependency report -------------------------------------------------------
 
-deps="$(PYTHONPATH="$APP_DIR/pylib" "$APP_DIR/scripts/check_gui_deps.sh" 2>&1 || true)"
+prereqs() { PYTHONPATH="$APP_DIR/pylib" python3 "$APP_DIR/src/host/prereqs.py" "$@"; }
+# What the system lacks and its package manager can add (gamescope, ...), or
+# a permission: offered here, with the system's own password dialog.
+offer="$(prereqs offer 2>/dev/null)" || offer=""
 busy_stop
 echo "Installed."
+if [ "$YES" -eq 0 ] && [ -n "$offer" ] && ask "$offer" "Fix now" "Not now"; then
+    busy_start "Setting up your system…"
+    fix_error="$(prereqs fix 2>&1)" && fix_error=""
+    busy_stop
+    [ -z "$fix_error" ] || say warning "$fix_error"
+fi
+
+deps="$(PYTHONPATH="$APP_DIR/pylib" "$APP_DIR/scripts/check_gui_deps.sh" 2>&1 || true)"
 [ "$UI" = terminal ] && printf '\n%s\n' "$deps" | sed '/dependency check/d'
 # "✗" = required and missing, "○" = optional and missing (check_gui_deps.sh).
 required="$(printf '%s\n' "$deps" | grep '✗' | grep -v '✗ gamescope ' | sed 's/^ *✗ */• /;s/ *\[[A-Z]*\] */: /' || true)"
 # gamescope's install hint spans several lines (per distribution): show it whole.
-gamescope_msg="$(python3 "$APP_DIR/src/host/prereqs.py" gamescope 2>&1)" && gamescope_msg=""
+gamescope_msg="$(prereqs gamescope 2>&1)" && gamescope_msg=""
 optional="$(printf '%s\n' "$deps" | grep '○' | sed 's/^ *○ */• /;s/ *\[[A-Z]*\] */: /' || true)"
 
 # --- Steam shortcut ----------------------------------------------------------

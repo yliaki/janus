@@ -15,6 +15,7 @@ from .models.config import (
 )
 from .models.controller_model import ControllerModel
 from .models.presets import PresetManager
+from . import system_fixes
 from .services.launcher_service import LauncherService, expand_game_args, session_pads
 import scripting  # host module; sys.path extended by launcher_service import
 import nonsteam
@@ -676,14 +677,9 @@ class MainWindow(QMainWindow):
         import wayland_session as ws
         kind = ws.session_kind()
         if kind == 'kwin-wayland':
-            missing = ws.missing_tools()
-            if missing:
-                QMessageBox.warning(
-                    self, "Missing tools",
-                    "These tools are required for Wayland split-screen but "
-                    f"weren't found on PATH:\n\n  {', '.join(missing)}\n\n"
-                    "Install them and try again.")
-                return False
+            if ws.missing_tools():
+                system_fixes.offer(self)
+                return not ws.missing_tools()
             return True
         QMessageBox.critical(
             self, "Unsupported session",
@@ -743,10 +739,10 @@ class MainWindow(QMainWindow):
         if not self._check_session_warn():
             return
 
-        problem = prereqs.gamescope_problem()
-        if problem:
-            QMessageBox.critical(self, "gamescope is needed", problem)
-            return
+        if prereqs.gamescope_problem():
+            system_fixes.offer(self)
+            if prereqs.gamescope_problem():
+                return
 
         # Warn if Steam Input needs the Steam client but it isn't running.
         if not self._check_steam_input_warn(config):

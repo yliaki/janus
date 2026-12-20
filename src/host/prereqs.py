@@ -17,6 +17,14 @@ Used by both GUIs (startup + launch), the CLI and check_gui_deps.sh::
 
     python3 src/host/prereqs.py gamescope   # prints the problem, exit 1
     python3 src/host/prereqs.py runtimes    # one missing runtime per line
+    python3 src/host/prereqs.py uinput      # prints the problem, exit 1
+
+What is missing from the system can often be fixed with one click (problems(),
+fix()): pkexec asks for the password and runs the distribution's own package
+manager. Both GUIs offer it when they start, and install.sh::
+
+    python3 src/host/prereqs.py offer       # the question to ask; exit 1: nothing to offer
+    python3 src/host/prereqs.py fix         # do it; prints what went wrong, exit 1
 """
 
 from __future__ import annotations
@@ -27,7 +35,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import List, NamedTuple, Optional
 
 try:
     import steam
@@ -115,6 +123,146 @@ def gamescope_problem() -> Optional[str]:
                        "--backend option).\n\n" + gamescope_install_hint())
     _gamescope_cache['problem'] = problem
     return problem
+
+
+# --- fixing what's missing, with the system's password dialog ---------------
+
+UINPUT = '/dev/uinput'
+UDEV_RULE = '/etc/udev/rules.d/70-janus-uinput.rules'
+MODULES_LOAD = '/etc/modules-load.d/janus-uinput.conf'
+# What Steam's own rules do: the user at the screen may use it. The number in
+# the name must be below 73, where systemd hands out "uaccess".
+_UINPUT_SCRIPT = f"""\
+echo 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' > {UDEV_RULE}
+echo uinput > {MODULES_LOAD}
+modprobe uinput
+udevadm control --reload
+udevadm trigger --action=add --settle {UINPUT}"""
+
+
+class Problem(NamedTuple):
+    name: str           # "gamescope"
+    text: str           # what's wrong, with how to fix it by hand
+    why: str            # one line: what Janus needs it for
+    script: str = ''    # root shell commands that fix it; '' = only by hand
+
+
+def _package_script(program: str) -> str:
+    """Commands that install *program* ('gamescope', 'kscreen-doctor') with
+    this distribution's package manager; '' when it has no package or programs
+    can't be installed that way (SteamOS, Bazzite: a read-only /usr)."""
+    try:
+        if os.statvfs('/usr').f_flag & os.ST_RDONLY or os.path.exists('/run/ostree-booted'):
+            return ''
+    except OSError:
+        return ''
+    osr = _os_release()
+    ids = {osr.get('ID', '')} | set(osr.get('ID_LIKE', '').split())
+    gamescope = program == 'gamescope'
+    if 'arch' in ids and shutil.which('pacman'):
+        return 'pacman -S --needed --noconfirm ' + ('gamescope' if gamescope else 'libkscreen')
+    if ids & {'debian', 'ubuntu'} and shutil.which('apt-get'):
+        install = 'export DEBIAN_FRONTEND=noninteractive\napt-get update\napt-get install -y '
+        if not gamescope:
+            return install + 'libkscreen-bin'
+        if 'ubuntu' in ids:
+            try:
+                if float(osr.get('VERSION_ID', '')) < 26.04:
+                    return ''           # not packaged yet
+            except ValueError:
+                return ''
+            return 'add-apt-repository -y multiverse\n' + install + 'gamescope'
+        if osr.get('ID') == 'debian' and osr.get('VERSION_CODENAME') == 'trixie':
+            return ("echo 'deb http://deb.debian.org/debian trixie-backports main contrib'"
+                    ' > /etc/apt/sources.list.d/janus-backports.list\n'
+                    + install + '-t trixie-backports gamescope')
+        return install + 'gamescope'
+    if 'fedora' in ids and shutil.which('dnf'):
+        return 'dnf install -y ' + ('gamescope' if gamescope else '/usr/bin/kscreen-doctor')
+    if ids & {'suse', 'opensuse'} and shutil.which('zypper'):
+        return ('zypper --non-interactive install '
+                + ('gamescope' if gamescope else '/usr/bin/kscreen-doctor'))
+    return ''
+
+
+def uinput_problem() -> Optional[str]:
+    """None if Janus can make virtual controllers, else a message."""
+    if os.access(UINPUT, os.R_OK | os.W_OK):
+        return None
+    return (f"Janus isn't allowed to make virtual controllers ({UINPUT}), which it needs "
+            "to give each player their own. Installing your distribution's steam-devices "
+            "package (Steam's controller rules) and restarting fixes this too.")
+
+
+def problems() -> List[Problem]:
+    """What the system lacks for playing, each with its fix where there is one."""
+    out = []
+    text = gamescope_problem()
+    if text:
+        out.append(Problem('gamescope', text, "shows each player's game window",
+                           _package_script('gamescope')))
+    try:
+        import wayland_session as ws
+        missing = ws.is_kwin_wayland() and ws.missing_tools()
+    except Exception:           # can't tell: the launch says so
+        missing = False
+    if missing:
+        out.append(Problem('kscreen-doctor', 'kscreen-doctor (KDE\'s libkscreen) isn\'t '
+                           'installed. Janus needs it because your screen is scaled.',
+                           'sets the screen scale while you play',
+                           _package_script('kscreen-doctor')))
+    text = uinput_problem()
+    if text:
+        out.append(Problem('Controller access', text, 'gives each player their own controller',
+                           _UINPUT_SCRIPT))
+    return out
+
+
+def fixable(found: List[Problem]) -> List[Problem]:
+    """The ones fix() can do here. None in Game Mode: nothing there can ask
+    for the password."""
+    import nested_kwin
+    if (shutil.which('pkexec') is None or nested_kwin.active()
+            or nested_kwin.in_gamescope_session()):
+        return []
+    return [p for p in found if p.script]
+
+
+def offer_text(found: List[Problem]) -> str:
+    """The question before fix(), with the exact commands."""
+    todo = fixable(found)
+    by_hand = [p.text for p in found if p not in todo]
+    return ('Janus needs these from your system:\n\n'
+            + '\n'.join(f'• {p.name}: {p.why}' for p in todo)
+            + '\n\nFix this now? Your system asks for your password, then runs:\n\n'
+            + '\n'.join(p.script for p in todo)
+            + ''.join(f'\n\nYou also need to do this yourself:\n\n{t}' for t in by_hand))
+
+
+def fix(found: List[Problem]) -> str:
+    """Run the fixes as root, with one password question. Returns '' or what
+    went wrong. Blocks until it's done."""
+    todo = fixable(found)
+    if not todo:
+        return 'There is nothing Janus can fix by itself here.'
+    # One that fails doesn't keep the others from running.
+    script = 'rc=0\n' + ''.join(f'(\nset -e\n{p.script}\n) || rc=1\n' for p in todo) + 'exit $rc'
+    try:
+        r = subprocess.run(['pkexec', '/bin/sh', '-c', script], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, errors='replace')
+    except OSError as e:
+        return f"The password dialog couldn't be opened: {e}"
+    if r.returncode in (126, 127):
+        return 'Nothing was changed: the password was not given.'
+    _gamescope_cache.clear()
+    left = {p.name for p in problems()}
+    failed = [p for p in todo if p.name in left]
+    if not failed:
+        return ''
+    tail = '\n'.join(r.stdout.strip().splitlines()[-8:])
+    return ('This is still missing: ' + ', '.join(p.name for p in failed)
+            + (f'\n\nThe last messages were:\n{tail}' if tail else '')
+            + '\n\nIf packages could not be downloaded, update your system first, then try again.')
 
 
 STEAM_NOT_RUNNING = (
@@ -311,6 +459,22 @@ def main(argv: List[str]) -> int:
             return 1
         print(find_gamescope())
         return 0
+    if what == 'uinput':
+        problem = uinput_problem()
+        if problem:
+            print(problem)
+        return 1 if problem else 0
+    if what == 'offer':
+        found = problems()
+        if not fixable(found):
+            return 1
+        print(offer_text(found))
+        return 0
+    if what == 'fix':
+        error = fix(problems())
+        if error:
+            print(error)
+        return 1 if error else 0
     if what == 'runtimes':
         try:
             missing = missing_runtimes()
