@@ -852,8 +852,9 @@ class MainWindow(QMainWindow):
 
     def _check_input_mode(self, config, script) -> bool:
         """Settle how the controllers reach the games (controller_input.py) for this
-        launch: the game's Steam Input setting must suit the mode (Check
-        again / play with the other mode this time / Cancel), then per-pad
+        launch: the game's Steam Input setting must suit the mode (Janus
+        changes it / check again / play with the other mode this time /
+        Cancel), then per-pad
         advice (Launch anyway / Cancel). Sets config.input_mode to the mode
         used. True to proceed."""
         mode = input_mode.resolve(script, config.input_mode or None)
@@ -862,17 +863,22 @@ class MainWindow(QMainWindow):
                 steam_input.check(config.appid, script, config.game_name or None, mode)
                 break
             except steam_input.SteamInputNotEnabled as e:
-                box = QMessageBox(QMessageBox.Warning, "Steam Input setting", str(e),
-                                  parent=self)
+                can = not steam_input.cannot_change()
+                box = QMessageBox(QMessageBox.Warning, "Steam Input setting",
+                                  f'{e}\n\n{steam_input.change_offer(e)}', parent=self)
                 box.setTextFormat(Qt.PlainText)
-                again = box.addButton("Check again", QMessageBox.AcceptRole)
+                change = box.addButton("Change it for me", QMessageBox.AcceptRole) if can else None
+                again = box.addButton("Check again", QMessageBox.ActionRole if can
+                                      else QMessageBox.AcceptRole)
                 other = (box.addButton(f"Play with {input_mode.LABELS[e.alternative]}",
                                        QMessageBox.ActionRole)
                          if e.alternative else None)
                 box.addButton(QMessageBox.Cancel)
-                box.setDefaultButton(again)
+                box.setDefaultButton(change or again)
                 box.exec()
-                if box.clickedButton() is other:
+                if change is not None and box.clickedButton() is change:
+                    self._change_steam_input(config.appid, e.wanted)
+                elif other is not None and box.clickedButton() is other:
                     mode = e.alternative
                 elif box.clickedButton() is not again:
                     return False
@@ -888,6 +894,17 @@ class MainWindow(QMainWindow):
         box.setDefaultButton(cancel)
         box.exec()
         return box.clickedButton() is play
+
+    def _change_steam_input(self, appid, value):
+        def work(progress):
+            try:
+                steam_input.change_setting(appid, value, progress)
+                return ''
+            except steam_input.SettingNotChanged as e:
+                return str(e)
+        error = system_fixes.run_busy(self, "Changing the setting…", work)
+        if error != '':
+            QMessageBox.warning(self, "Not changed", error or "It stopped unexpectedly.")
 
     def _check_gamepad_layout_warn(self, config, script) -> bool:
         """Warn when a placed pad has no Gamepad layout for a game that needs

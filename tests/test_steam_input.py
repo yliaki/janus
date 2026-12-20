@@ -82,6 +82,58 @@ with tempfile.TemporaryDirectory() as tmp:
     check(isinstance(steam_input.SteamInputNotEnabled('x'), ValueError),
           'SteamInputNotEnabled is a ValueError (GUI shows it as "Can\'t launch")')
 
+    # Changing it (change_setting), with a stand-in for Steam.
+    log, state = [], {'open': True, 'closes': True}
+    steam_input._steam_open = lambda: state['open']
+    steam_input.cannot_change = lambda: ''
+    steam_input._wait = lambda condition, seconds: condition()
+    steam_input.time.sleep = lambda s: None
+
+    def fake_run(cmd, **kw):
+        log.append(cmd[1])
+        state['open'] = not state['closes']
+    steam_input.subprocess.run = fake_run
+
+    def fake_start():
+        log.append('start')
+        state['open'] = True
+    steam_input._start_steam = fake_start
+
+    def change(appid, value):
+        log.clear()
+        try:
+            steam_input.change_setting(appid, value)
+            return ''
+        except steam_input.SettingNotChanged as e:
+            return str(e)
+
+    raw = LOCALCONFIG.replace('"blob"', '"name" "caf\xe9"\r\n\t"blob"').encode('latin-1')
+    cfg.write_bytes(raw)
+    check(change(10, '0') == '' and steam_input.setting(10) == '0', 'an existing value is changed')
+    check(log == ['-shutdown', 'start'], 'Steam is closed first and started again')
+    check(cfg.read_bytes() == raw.replace(b'Config"\t\t"2"', b'Config"\t\t"0"'),
+          'nothing else in the file changes, odd bytes included')
+    check((Path(tmp) / 'localconfig.vdf.janus-backup').read_bytes() == raw, 'the old file is kept')
+    check(change(40, '2') == '' and steam_input.setting(40) == '2', 'added to an app entry without it')
+    check(change(50, '0') == '' and steam_input.setting(50) == '0', 'added for an app without an entry')
+    check(steam_input.setting(10) == '0' and steam_input.setting(30) == '0', 'the others stay')
+    state['closes'] = False
+    before = cfg.read_bytes()
+    check("didn't close" in change(10, '2') and cfg.read_bytes() == before and log == ['-shutdown'],
+          'Steam stays open: nothing is written')
+    state.update(closes=True, open=False)
+    check(change(10, '2') == '' and log == [], 'Steam closed already: it is left closed')
+    state['open'] = True
+    cfg.write_text('"Other" { }')
+    check('unfamiliar' in change(10, '0') and log == ['-shutdown', 'start'],
+          'an unfamiliar file is refused, and Steam started again')
+    cfg.write_text(LOCALCONFIG)
+    try:
+        steam_input.check(20, None, 'Game', 'janus')
+    except steam_input.SteamInputNotEnabled as e:
+        check(e.wanted == '0' and '"Disable Steam Input"' in steam_input.change_offer(e),
+              'the offer names the setting this mode needs')
+
     steam_input._localconfig_files = lambda: [Path(tmp) / 'missing.vdf']
     check(steam_input.setting(10) is None, 'no localconfig.vdf -> None')
     check(blocks(10) is None, 'unreadable setting does not block')

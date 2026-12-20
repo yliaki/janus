@@ -13,7 +13,8 @@ within a second of every change:
     "2"       Enable Steam Input
 
 Writing it ourselves doesn't work while Steam runs (Steam rewrites the file
-from memory), so a launch only checks and refuses with instructions.
+from memory), so a launch only checks; the GUIs then offer to close Steam,
+change it and start Steam again (change_setting()).
 Handlers opt out with ``Game.requireSteamInput = false``; games whose Steam
 layout can't work per player (a keyboard/mouse layout drives the shared
 desktop pointer and keyboard) set ``Game.requireSteamInput = "disabled"``,
@@ -22,6 +23,9 @@ which requires "Disable Steam Input" instead.
 
 import os
 import re
+import shutil
+import subprocess
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -41,13 +45,15 @@ class SteamInputNotEnabled(ValueError):
     value: the game's UseSteamControllerConfig ('' = no entry).
     alternative: the other mode, when the handler allows it AND the current
     setting already suits it (the GUIs offer "play with … this time"); None
-    otherwise."""
+    otherwise.
+    wanted: the value it must have (change_setting())."""
 
-    def __init__(self, message, mode='steam', value='', alternative=None):
+    def __init__(self, message, mode='steam', value='', alternative=None, wanted=''):
         super().__init__(message)
         self.mode = mode
         self.value = value
         self.alternative = alternative
+        self.wanted = wanted
 
 
 def parse_text_vdf(text: str) -> dict:
@@ -151,7 +157,7 @@ def check(appid: int, script=None, game_name: Optional[str] = None,
             f'"Disable Steam Input", so Steam leaves the controllers to Janus.\n\n'
             f'In Steam: {properties_path(name)} → Controller → '
             f'"Disable Steam Input", then launch again.' + or_else,
-            mode, value, alternative)
+            mode, value, alternative, want)
     if want == DISABLED:
         raise SteamInputNotEnabled(
             f'Steam Input is set to "{current}" for {name}. Steam\'s controller '
@@ -160,13 +166,13 @@ def check(appid: int, script=None, game_name: Optional[str] = None,
             f'reads its own controller directly.\n\n'
             f'In Steam: {properties_path(name)} → Controller → '
             f'"Disable Steam Input", then launch again.' + or_else,
-            mode, value, alternative)
+            mode, value, alternative, want)
     raise SteamInputNotEnabled(
         f'Steam Input is set to "{current}" for {name}. Steam Input mode needs '
         f'"Enable Steam Input" to give each player their own controller.\n\n'
         f'In Steam: {properties_path(name)} → Controller → '
         f'"Enable Steam Input", then launch again.' + or_else,
-        mode, value, alternative)
+        mode, value, alternative, want)
 
 def properties_path(name: str) -> str:
     """How to reach a game's Properties in the Steam UI the player is in:
@@ -175,6 +181,201 @@ def properties_path(name: str) -> str:
             os.environ.get('XDG_CURRENT_DESKTOP', '').lower() == 'gamescope':
         return f'open {name} in the library → ⚙ → Properties…'
     return f'right-click {name} → Properties'
+
+
+# --- Changing the setting for the player ----------------------------------------
+
+class SettingNotChanged(Exception):
+    """change_setting() failed; the message says why."""
+
+
+def _with_setting(text: str, appid, value: str) -> Optional[str]:
+    """localconfig.vdf's *text* with the game's UseSteamControllerConfig set
+    to *value* and nothing else changed; None if it has no apps section."""
+    apps = ['userlocalconfigstore', 'apps']
+    app = apps + [str(appid)]
+    path, key = [], None
+
+    def insert(brace_at, lines):
+        start = text.rfind('\n', 0, brace_at) + 1
+        if text[start:brace_at].strip():        # { … } on one line
+            return text[:brace_at] + ' '.join(lines) + ' ' + text[brace_at:]
+        indent = text[start:brace_at] + '\t'
+        return text[:start] + ''.join(f'{indent}{line}\n' for line in lines) + text[start:]
+
+    entry = f'"UseSteamControllerConfig"\t\t"{value}"'
+    for m in _TOKEN.finditer(text):
+        s, brace = m.group(1), m.group(2)
+        if brace == '{':
+            path.append((key or '').lower())
+            key = None
+        elif brace == '}':
+            if path == app:
+                return insert(m.start(), [entry])
+            if path == apps:
+                return insert(m.start(), [f'"{appid}"', '{', '\t' + entry, '}'])
+            if path:
+                path.pop()
+        elif key is None:
+            key = s
+        else:
+            if path == app and key.lower() == 'usesteamcontrollerconfig':
+                return f'{text[:m.start()]}"{value}"{text[m.end():]}'
+            key = None
+    return None
+
+
+def write_setting(appid, value: str, files=None) -> None:
+    """Set the game's UseSteamControllerConfig in the account's
+    localconfig.vdf. Only while Steam is closed. The old file stays next to
+    it as localconfig.vdf.janus-backup."""
+    files = {Path(f).resolve() for f in (files or _localconfig_files()) if Path(f).exists()}
+    if not files:
+        raise SettingNotChanged("Steam's settings file (localconfig.vdf) wasn't found.")
+    for f in files:
+        try:
+            # As bytes that aren't UTF-8 and line ends are: kept.
+            old = f.read_bytes().decode('utf-8', 'surrogateescape')
+            new = _with_setting(old, appid, value)
+            if new is None:
+                raise SettingNotChanged(f"Steam's settings file looks unfamiliar: {f}")
+            data = new.encode('utf-8', 'surrogateescape')
+            backup, tmp = f.with_name(f.name + '.janus-backup'), f.with_name(f.name + '.janus-new')
+            shutil.copy2(f, backup)
+            tmp.write_bytes(data)
+            shutil.copymode(f, tmp)
+            os.replace(tmp, f)
+        except OSError as e:
+            raise SettingNotChanged(f"Steam's settings file couldn't be changed: {e}") from e
+
+
+def _processes():
+    """(pid, name, command line) of every process."""
+    for e in os.listdir('/proc'):
+        if e.isdigit():
+            try:
+                yield (int(e), Path(f'/proc/{e}/comm').read_text().strip(),
+                       Path(f'/proc/{e}/cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace'))
+            except OSError:
+                continue
+
+
+def _steam_open() -> bool:
+    return any(name in ('steam', 'steamwebhelper') for _, name, _ in _processes())
+
+
+def _started_by_steam() -> bool:
+    """Janus runs under Steam (a library shortcut, Game Mode): closing Steam
+    would take Janus along."""
+    pid = os.getpid()
+    while pid > 1:
+        try:
+            if Path(f'/proc/{pid}/comm').read_text().strip() in ('steam', 'reaper'):
+                return True
+            pid = int(Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            return False
+    return False
+
+
+def cannot_change() -> str:
+    """Why Janus can't change the setting by itself now ('' = it can)."""
+    if os.environ.get('JANUS_NESTED_KWIN') == '1' or _started_by_steam():
+        return 'Janus was started from Steam, so it can\'t restart Steam.'
+    if _steam_open():
+        if not shutil.which('steam'):
+            return "The steam command wasn't found."
+        if any('SteamLaunch AppId=' in cmd for _, _, cmd in _processes()):
+            return 'A game is running in Steam.'
+    return ''
+
+
+def change_offer(error: 'SteamInputNotEnabled') -> str:
+    """What the GUIs add to *error*'s text; only with cannot_change() == ''
+    is there something to accept."""
+    problem = cannot_change()
+    if problem:
+        return f"Janus can't change it for you now: {problem}"
+    label = 'Enable Steam Input' if error.wanted == ENABLED else 'Disable Steam Input'
+    return f'Should Janus set "{label}" for you?' + (
+        ' Steam closes and starts again for it, which can take up to a minute.'
+        if _steam_open() else '')
+
+
+def _start_steam() -> None:
+    """Steam without its window, on its own: not a child of Janus, and
+    without Janus's environment (its games would inherit PYTHONPATH)."""
+    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if shutil.which('systemd-run'):
+        try:
+            if subprocess.run(['systemd-run', '--user', '--collect', '--quiet', 'steam', '-silent'],
+                              timeout=15, **quiet).returncode == 0:
+                return
+        except (OSError, subprocess.SubprocessError):
+            pass
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'QT_', 'JANUS_'))}
+    subprocess.Popen(['steam', '-silent'], env=env, start_new_session=True, **quiet)
+
+
+def _wait(condition, seconds: float) -> bool:
+    end = time.monotonic() + seconds
+    while not condition():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.25)
+    return True
+
+
+def _config_log() -> Optional[Path]:
+    """Steam's log of when it loads and writes its settings files."""
+    for f in _localconfig_files():
+        # <root>/userdata/<account>/config/localconfig.vdf
+        log = f.parent.parent.parent.parent / 'logs' / 'configstore_log.txt'
+        if f.exists() and log.exists():
+            return log
+    return None
+
+
+def change_setting(appid, value: str, progress=lambda text: None) -> None:
+    """Set the game's Steam Input setting, closing Steam for it and starting
+    it again if it was open. Blocks (up to a few minutes); raises
+    SettingNotChanged. Steam is started again whatever happens."""
+    problem = cannot_change()
+    if problem:
+        raise SettingNotChanged(problem)
+    was_open = _steam_open()
+    if was_open:
+        progress('Closing Steam…')
+        try:
+            subprocess.run(['steam', '-shutdown'], stdin=subprocess.DEVNULL, timeout=60,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f'[janus] steam -shutdown: {e}', flush=True)
+        if not _wait(lambda: not _steam_open(), 90):
+            raise SettingNotChanged("Steam didn't close, so nothing was changed.")
+    log = _config_log()
+    try:
+        progress('Changing the setting…')
+        write_setting(appid, value)
+        offset = log.stat().st_size if log else 0
+    finally:
+        if was_open:
+            progress('Starting Steam…')
+            _start_steam()
+    if was_open:
+        def loaded():
+            try:
+                with open(log, 'rb') as f:
+                    f.seek(offset if log.stat().st_size >= offset else 0)   # else: a new log
+                    return b'userlocal' in f.read()
+            except OSError:
+                return False
+        if not _wait(lambda: _steam_open() and (log is None or loaded()), 120):
+            raise SettingNotChanged("The setting was changed, but Steam hasn't started yet. "
+                                    'Start Steam, log in and try again.')
+        time.sleep(5)       # it finishes logging in and takes the controllers
+    if setting(appid) != value:
+        raise SettingNotChanged("Steam put the old setting back. Please change it in Steam.")
 
 
 # --- Gamepad layout per controller ---------------------------------------------

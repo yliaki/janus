@@ -128,8 +128,9 @@ Work out:
 - **The Steam Input setting** (Steam: game Properties → Controller). Janus input, the default
   mode, needs **"Disable Steam Input"**; Steam Input mode needs "Enable Steam Input". Janus
   refuses to launch otherwise (and offers the other mode when that one would work), unless the
-  handler sets `Game.requireSteamInput = false`. A script can't change it (Steam rewrites
-  `localconfig.vdf` from memory), but you may (agents included): click through Steam's UI
+  handler sets `Game.requireSteamInput = false`. Both GUIs offer to change it, which restarts
+  Steam (it rewrites `localconfig.vdf` from memory); the CLI only says what's wrong. You may
+  change it too (agents included): click through Steam's UI
   (game → Properties → Controller → "Disable Steam Input"; `steam steam://gameproperties/<appid>`
   opens the dialog, Steam's window is an X11 client, so `xdotool` clicks work), switching it
   as the test needs.

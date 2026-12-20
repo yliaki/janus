@@ -41,6 +41,7 @@ Window {
             }
             if (lvl === "launch" || lvl === "launch-warning" || lvl === "setup" || lvl === "fix" || lvl === "choice" || lvl === "remove" || lvl === "update") {
                 if (btn === "a") backend.dismissMessage()
+                else if (btn === "x") backend.otherMessage()
                 else if (btn === "b") backend.cancelMessage()
             } else if (btn === "a" || btn === "b" || btn === "start")
                 backend.dismissMessage()
@@ -234,6 +235,11 @@ Window {
                              : msgPopup.level === "setup" || msgPopup.level === "fix" || msgPopup.level === "choice"
                                || msgPopup.level === "remove" || msgPopup.level === "update"
                                ? backend.messageAccept : "OK"
+                    }
+                    ButtonHint {
+                        btn: "x"
+                        visible: backend.messageOther !== ""
+                        label: backend.messageOther
                     }
                     ButtonHint {
                         btn: "b"

@@ -119,8 +119,10 @@ outside Steam, by their Janus id (`minecraft`).
 By default Janus reads every controller itself and gives each game copy one
 virtual Xbox 360 pad, so a game can't see anyone else's controller. For a
 Steam game, its Steam setting must then be **Disable Steam Input** (game
-Properties → Controller). Janus checks this before launching and tells you
-what to change.
+Properties → Controller). Janus checks this before launching and offers to
+change it for you: Steam closes and starts again for that. It can't while a
+game runs in Steam, or when Janus itself was started from Steam; then it tells
+you what to change.
 
 Some Steam games need Steam's own controller handling instead. Choose **Steam
 Input** in the game's settings (Big Picture: **Y** → Controllers) and set the

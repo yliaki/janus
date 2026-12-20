@@ -435,6 +435,7 @@ class Backend(QObject):
     _firstRunDone = Signal(str)                   # first_run.run's error, '' = ok
     _setupMessage = Signal(str, str, object)      # level, text, done()
     _infoReady = Signal(int, object)              # generation, {profile id: line}
+    _steamInputDone = Signal(str)                 # change_setting's error, '' = ok
     _fixDone = Signal(str)                        # prereqs.fix's error, '' = ok
     _janusUpdateFound = Signal(str)               # update_check: a newer Janus, '' = none
     janusUpdateChanged = Signal()
@@ -474,6 +475,7 @@ class Backend(QObject):
         self._last_start_focus = 0.0
         self._rows: list[dict] = []        # running session, one per game
         self._message = None               # (level, text, done, cancel, accept label)
+        self._message_other = None         # (X button's label, what it does)
         # Non-Steam game (nonsteam.py): its handler, kept loaded for setup
         # steps and actions; the owner account replacing the Steam account.
         self._setup_script = None
@@ -489,6 +491,7 @@ class Backend(QObject):
         self._firstRunDone.connect(self._on_first_run_done)
         self._fixDone.connect(self._on_fix_done)
         self._after_fix = None
+        self._steamInputDone.connect(self._on_steam_input_done)
         self._setupMessage.connect(self._on_script_message)
         # A newer Janus (update_check.py): the last known answer at once, the
         # fresh one from checkStartup's background check.
@@ -1566,22 +1569,32 @@ class Backend(QObject):
         except scripting.HandlerError as e:
             return f'The handler script failed to load:\n{e}'
         def checked(mode):
-            """The game's Steam Input setting must suit the input mode; when
-            the other mode would work, A plays with it this time."""
+            """The game's Steam Input setting must suit the input mode: A lets
+            Janus change it; when the other mode would work, X (A if Janus
+            can't) plays with it this time."""
             try:
                 steam_input.check(self._appid, script, self._game_name or None, mode)
             except steam_input.SteamInputNotEnabled as e:
-                if not e.alternative:
+                text = f'{e}\n\n{steam_input.change_offer(e)}'
+                can = not steam_input.cannot_change()
+                if not e.alternative and not can:
                     script.finish()
-                    return str(e)
+                    return text
                 # Bind it now: Python deletes `e` when the except block ends,
                 # long before the player answers.
-                alternative = e.alternative
+                alternative, wanted = e.alternative, e.wanted
+
+                def play():
+                    self._report_launch(checked(alternative))
+
+                def change():
+                    script.finish()
+                    self._change_steam_input(wanted)
+                label = f'Play with {cinput.LABELS[alternative]}' if alternative else ''
                 self._show_message(
-                    'choice', str(e),
-                    lambda: self._report_launch(checked(alternative)),
-                    cancel=script.finish,
-                    accept=f'Play with {cinput.LABELS[e.alternative]}')
+                    'choice', text, change if can else play, cancel=script.finish,
+                    accept='Change it for me' if can else label,
+                    other=(label, play) if can and alternative else None)
                 return ''
             config.input_mode = mode
             return warn_then_launch(mode)
@@ -1661,6 +1674,29 @@ class Backend(QObject):
             threading.Thread(target=work, daemon=True, name='first-run').start()
             return ''
         return checked(cinput.resolve(script, config.input_mode or None))
+
+    def _change_steam_input(self, value):
+        """Steam closes, gets the setting and starts again; then the launch
+        begins again from the top."""
+        appid = self._appid
+        self._show_message('busy', 'Changing the setting…', lambda: None)
+
+        def work():
+            try:
+                steam_input.change_setting(appid, value, self._actionProgress.emit)
+                error = ''
+            except steam_input.SettingNotChanged as e:
+                error = str(e)
+            except Exception as e:      # the popup must not stay up for ever
+                error = f"The setting couldn't be changed: {e}"
+            self._steamInputDone.emit(error)
+        threading.Thread(target=work, daemon=True, name='steam-input').start()
+
+    def _on_steam_input_done(self, error):
+        if self._message is not None and self._message[0] == 'busy':
+            self._message = None
+            self.messageChanged.emit()
+        self._report_launch(error or self._launch())
 
     def _on_first_run_done(self, err):
         import first_run
@@ -1838,17 +1874,19 @@ class Backend(QObject):
         # player dismisses the popup.
         self._show_message(level, text, done)
 
-    def _show_message(self, level, text, done, cancel=None, accept=''):
+    def _show_message(self, level, text, done, cancel=None, accept='', other=None):
         """Show a popup; done() runs when it's dismissed. With *cancel* it's
         a question (level 'launch': the handler's launch message; 'setup': a
         non-Steam game's setup step, A = *accept*): A runs done(), B — or
         another popup replacing it — runs cancel(). Level 'busy' (an action
         running) has no A; the action's end replaces it. A busy popup with
         *cancel* offers B = Cancel, which runs cancel() and leaves the popup
-        up until the action has stopped."""
+        up until the action has stopped. *other*: (label, what it does), a
+        question's second answer, on X."""
         if self._message is not None:
             self._close_message(accept=False)
         self._message = (level, text, done, cancel, accept)
+        self._message_other = other
         self.messageChanged.emit()
 
     def _close_message(self, accept):
@@ -1878,6 +1916,20 @@ class Backend(QObject):
     def messageAccept(self):
         """The A button's label for a 'setup' question ("Download ...")."""
         return self._message[4] if self._message else ''
+
+    @Property(str, notify=messageChanged)
+    def messageOther(self):
+        """The X button's label, '' = there is none."""
+        return self._message_other[0] if self._message and self._message_other else ''
+
+    @Slot()
+    def otherMessage(self):
+        if self._message is None or self._message_other is None:
+            return
+        do = self._message_other[1]
+        self._message = self._message_other = None
+        self.messageChanged.emit()
+        do()
 
     @Slot()
     def dismissMessage(self):
