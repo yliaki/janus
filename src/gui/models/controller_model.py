@@ -1,15 +1,16 @@
 """Qt model for connected controllers with auto-refresh."""
 
+import os
 import sys
 from pathlib import Path
 from PySide6.QtCore import Qt, QAbstractListModel, QModelIndex, QTimer
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / 'host'))
-from controllers import list_controllers
+from controllers import list_controllers, sysfs_device
 
 
 class ControllerModel(QAbstractListModel):
-    """List model of connected controllers, auto-refreshes every 3 seconds."""
+    """List model of connected controllers, auto-refreshes every second."""
 
     IndexRole = Qt.UserRole + 1
     NameRole = Qt.UserRole + 2
@@ -19,16 +20,21 @@ class ControllerModel(QAbstractListModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._controllers = []
+        self._key = []
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
-        self._timer.start(3000)
+        self._timer.start(1000)
 
     def refresh(self):
         new_controllers = list_controllers()
-        # Only reset if the list actually changed
-        new_key = [(c.index, c.name) for c in new_controllers]
-        old_key = [(c.index, c.name) for c in self._controllers]
-        if new_key != old_key:
+        # Only reset if the list actually changed. The sysfs path ends in a new
+        # inputN on every connect: a pad replugged between two looks has the
+        # same index and name, but must be opened again. So must one whose
+        # permissions only came after it was listed.
+        new_key = [(c.index, c.name, os.path.realpath(sysfs_device(c.index)),
+                    os.access(c.device_path, os.R_OK)) for c in new_controllers]
+        if new_key != self._key:
+            self._key = new_key
             self.beginResetModel()
             self._controllers = new_controllers
             self.endResetModel()

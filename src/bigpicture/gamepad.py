@@ -104,6 +104,7 @@ def _load_sdl():
         'SDL_GameControllerUpdate': (None, []),
         'SDL_GameControllerEventState': (ctypes.c_int, [ctypes.c_int]),
         'SDL_JoystickEventState': (ctypes.c_int, [ctypes.c_int]),
+        'SDL_PumpEvents': (None, []),
         'SDL_FlushEvents': (None, [ctypes.c_uint32, ctypes.c_uint32]),
         # Raw joystick access (the controller setup wizard, setup_wizard.py).
         'SDL_JoystickNameForIndex': (ctypes.c_char_p, [ctypes.c_int]),
@@ -497,6 +498,9 @@ class GamepadInput(QObject):
             self._last_scan = now
             self._rescan()
         sdl.SDL_GameControllerUpdate()
+        # sdl2-compat (SDL2 on SDL3) puts a pad plugged in later on its list
+        # only when events are pumped; real SDL2 does it in the update above.
+        sdl.SDL_PumpEvents()
         sdl.SDL_FlushEvents(0, 0xFFFFFFFF)
         for idx, hp in list(self._hid.items()):
             if not hp.read():
