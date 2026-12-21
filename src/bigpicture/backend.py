@@ -616,8 +616,10 @@ class Backend(QObject):
             except scripting.HandlerError as e:
                 self._show_message('error', f'The handler script failed to load:\n{e}',
                                    lambda: None)
-        self._option_values = {k: cfg.script_options.get(k, spec.get('default'))
-                               for k, spec in self._option_specs}
+        self._option_values = {
+            k: (scripting.saved_option(spec, cfg.script_options[k])
+                if k in cfg.script_options else spec.get('default'))
+            for k, spec in self._option_specs}
         self._display = {k: getattr(cfg, k) for k in DISPLAY_FIELDS}
         self._input_sheet = dict(sheet)
         self._input_mode = cfg.input_mode
@@ -1877,7 +1879,10 @@ class Backend(QObject):
     def _on_all_finished(self):
         if self._appid is not None:     # the handler may have saved options (changed in the game)
             saved = self._load_config().script_options
-            self._option_values = {k: saved.get(k, v) for k, v in self._option_values.items()}
+            specs = dict(self._option_specs)
+            self._option_values = {
+                k: scripting.saved_option(specs[k], saved[k]) if k in saved else v
+                for k, v in self._option_values.items()}
             self.optionsChanged.emit()
         if self._running:
             self._running = False

@@ -397,7 +397,10 @@ class HandlerScript:
 
     def __init__(self, script_path: Path, appid: int,
                  option_values: Optional[Dict[str, str]] = None,
-                 verbose: bool = False):
+                 verbose: bool = False, strict_options: bool = False):
+        """*strict_options*: a value an option doesn't take is an error (typed
+        with -o), instead of falling back to the option's default (saved
+        answers: an updated handler may have renamed or dropped a choice)."""
         if quickjs is None:
             raise HandlerError(
                 "quickjs module not available (expected vendored copy in "
@@ -417,6 +420,7 @@ class HandlerScript:
         # setup step or action runs.
         self.progress = None
         self._raw_option_values = dict(option_values or {})
+        self._strict_options = strict_options
         self._backups: List[tuple] = []            # (path, saved_bytes|None)
         self._spawned: List[subprocess.Popen] = []
         self._finished = False
@@ -602,7 +606,13 @@ class HandlerScript:
                           f"{', '.join(self._option_order) or 'none'})")
                 resolved[key] = raw
                 continue
-            resolved[key] = self._coerce_option(self._option_specs[key], raw)
+            try:
+                resolved[key] = self._coerce_option(self._option_specs[key], raw)
+            except (HandlerError, TypeError, ValueError) as e:
+                if self._strict_options:
+                    raise
+                self._log(f"warning: saved option {key}: {e}; using the "
+                          f"default ({resolved[key]!r})")
         return resolved
 
     @staticmethod
@@ -734,7 +744,10 @@ class HandlerScript:
         if key in self._raw_option_values:
             raw = self._raw_option_values[key]
             spec = self._option_specs.get(key)
-            return self._coerce_option(spec, raw) if spec else raw
+            if not spec:
+                return raw
+            return (self._coerce_option(spec, raw) if self._strict_options
+                    else saved_option(spec, raw))
         return self._option_specs.get(key, {}).get('default')
 
     @staticmethod
@@ -1432,6 +1445,15 @@ class HandlerScript:
 
 # --- loading + CLI merge helpers -------------------------------------------
 
+def saved_option(spec: Dict[str, Any], raw: Any) -> Any:
+    """A saved answer as the option's own type, or the option's default when
+    the handler (updated since) doesn't take it any more."""
+    try:
+        return HandlerScript._coerce_option(spec, raw)
+    except (HandlerError, TypeError, ValueError):
+        return spec.get('default')
+
+
 def parse_option_args(pairs: Optional[List[str]]) -> Dict[str, str]:
     """Parse repeated CLI ``-o key=value`` args into a dict."""
     out: Dict[str, str] = {}
@@ -1452,7 +1474,8 @@ def no_handler_message(appid) -> str:
 
 def load_handler(appid: int, option_values: Optional[Dict[str, str]] = None,
                  verbose: bool = False,
-                 explicit_path: Optional[Path] = None) -> HandlerScript:
+                 explicit_path: Optional[Path] = None,
+                 strict_options: bool = False) -> HandlerScript:
     """Load the handler script for *appid*. Raises HandlerError when there
     is none (no launch without a handler), when quickjs is missing, or when
     the script is broken — a launch must fail loudly, never degrade."""
@@ -1467,7 +1490,7 @@ def load_handler(appid: int, option_values: Optional[Dict[str, str]] = None,
         if conflict:
             print(f"[script] Warning: {conflict}", flush=True)
     script = HandlerScript(path, appid, option_values=option_values,
-                           verbose=verbose)
+                           verbose=verbose, strict_options=strict_options)
     print(f"[script] Loaded handler {path}"
           + (f" ({script.get('name')})" if script.get('name') else ''),
           flush=True)

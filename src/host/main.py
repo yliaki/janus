@@ -39,7 +39,8 @@ def _load_script_for_args(args):
         return scripting.load_handler(
             args.appid, option_values=opts,
             verbose=getattr(args, 'verbose', False),
-            explicit_path=getattr(args, 'handler', None))
+            explicit_path=getattr(args, 'handler', None),
+            strict_options=True)
     except (scripting.HandlerError, ValueError) as e:
         print(f"Error in handler script: {e}", file=sys.stderr)
         sys.exit(1)

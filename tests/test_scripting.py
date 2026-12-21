@@ -80,10 +80,26 @@ def test_options(tmp):
     r = s.invoke('play', ctx={'options': s.options})
     check(r['ret'] == {'mode': 'a', 'count': 7, 'flag': True}, 'options reach ctx')
     try:
-        make_script(tmp, src, options={'mode': 'zzz'})
-        check(False, 'bad choice should raise')
+        scripting.HandlerScript(tmp / '999.js', 999, option_values={'mode': 'zzz'},
+                                strict_options=True)
+        raised = False
     except scripting.HandlerError:
-        check(True, 'bad choice raises')
+        raised = True
+    check(raised, 'a bad choice given with -o raises')
+
+
+def test_outdated_saved_options(tmp):
+    """Saved answers an updated handler doesn't take: the default, no error."""
+    src = """
+        Janus.addOption("mode", {type: "choice", choices: ["a", "b"], default: "b"});
+        Janus.addOption("count", {type: "int", default: 2});
+        Game.name = Janus.getOption("mode") + Janus.getOption("count");
+    """
+    s = make_script(tmp, src, options={'mode': 'gone', 'count': 'many', 'dropped': 'x'})
+    check(s.options['mode'] == 'b' and s.options['count'] == 2, f'defaults: {s.options}')
+    check(s.get('name') == 'b2', 'the same while the script loads')
+    s = make_script(tmp, src, options={'mode': 'a', 'count': '3'})
+    check(s.options == {'mode': 'a', 'count': 3} and s.get('name') == 'a3', 'good answers kept')
 
 
 def test_env_precedence(tmp):

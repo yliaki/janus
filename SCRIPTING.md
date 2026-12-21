@@ -296,7 +296,9 @@ Logging & options:
   `choices`), `"bool"` (`1/true/yes/on`), `"int"`, `"string"`. Load-time
   only. Users set values with `-o key=value` (repeatable); resolved values
   appear in `ctx.options` / `Janus.getOption(key)`. Unknown `-o` keys warn
-  but pass through.
+  but pass through. A saved answer the option doesn't take any more (an update
+  renamed or dropped a choice) falls back to `default` with a warning in the
+  log; with `-o` it is an error.
 
 Text files (UTF-8):
 - `Janus.readFile(p)` / `Janus.writeFile(p, text)` (creates parent dirs)

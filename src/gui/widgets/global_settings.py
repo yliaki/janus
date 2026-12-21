@@ -32,6 +32,7 @@ from models.config import (  # noqa: E402
     SHEET_FIELD_MAP, session_field_default,
 )
 import about  # noqa: E402
+import scripting  # noqa: E402
 
 # snake_case field -> camelCase sheet key
 _FIELD_TO_SHEET = {v: k for k, v in SHEET_FIELD_MAP.items()}
@@ -583,7 +584,8 @@ class GlobalSettings(QWidget):
                 self._options_form.addRow(head)
             group = spec.get('group')
             typ = spec.get('type', 'string')
-            val = values.get(key, spec.get('default'))
+            val = (scripting.saved_option(spec, values[key]) if key in values
+                   else spec.get('default'))
             if typ == 'choice':
                 w = QComboBox()
                 w.addItems([str(c) for c in spec.get('choices') or []])
