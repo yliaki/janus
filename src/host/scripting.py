@@ -293,6 +293,9 @@ globalThis.Janus = {
     // (and so the launch, unless the hook is a post-spawn notification).
     warn: (...a) => __h('warn', [__fmt(a)]),
     error: (...a) => { const m = __fmt(a); __h('error', [m]); throw new Error(m); },
+    // A warning the user can turn back at: returns when they play anyway,
+    // throws (and the session stops) when they go back.
+    confirm: (...a) => { __h('confirm', [__fmt(a)]); },
     addOption: (key, spec) => __h('addOption', [key, spec || {}]),
     getOption: (key) => __h('getOption', [key]),
 
@@ -515,7 +518,10 @@ class HandlerScript:
             self._log(msg)
 
     def set_notify(self, callback, ui_thread: Optional[int] = None):
-        """Route Janus.warn/error to *callback(level, text, done)*.
+        """Route Janus.warn/error/confirm to *callback(level, text, done)*.
+
+        Level 'launch-warning' (confirm) is a question: done(False) = go back,
+        where the callback also stops the session.
 
         *ui_thread* (a threading ident) is the thread that displays the
         messages: there, callback must itself block until the user is done
@@ -550,17 +556,25 @@ class HandlerScript:
         if not self._notify:
             return
         if self._ui_thread is None or threading.get_ident() == self._ui_thread:
+            answer = []
             try:
-                self._notify(level, text, lambda: None)
+                self._notify(level, text, lambda ok=True: answer.append(ok))
             except Exception as e:
                 self._log(f"failed to display {level}: {e}")
+            if False in answer:
+                raise HandlerError("launch cancelled")
             return
         if self._cancelled:
             raise HandlerError("session stopped")
         ev = threading.Event()
         self._waiters.add(ev)
+        answer = []
+
+        def done(ok=True):
+            answer.append(ok)
+            ev.set()
         try:
-            self._notify(level, text, ev.set)
+            self._notify(level, text, done)
             ev.wait()
         except HandlerError:
             raise
@@ -568,6 +582,8 @@ class HandlerScript:
             self._log(f"failed to display {level}: {e}")
         finally:
             self._waiters.discard(ev)
+        if False in answer:
+            raise HandlerError("launch cancelled")
         if self._cancelled:
             raise HandlerError("session stopped while the message was shown")
 
@@ -687,7 +703,7 @@ class HandlerScript:
         'jsonSet', 'mkdir', 'copy', 'move', 'remove', 'symlink',
         'deployPayload', 'binaryPatch', 'backup', 'run', 'spawn',
         # network: slow, and selecting a game must not touch the web
-        'fetchJson', 'download', 'extract',
+        'fetchJson', 'download', 'extract', 'confirm',
     }
 
     def _host(self, name, args_json):
@@ -722,6 +738,10 @@ class HandlerScript:
 
     def _api_error(self, msg):
         self._user_message('error', str(msg))
+        return None
+
+    def _api_confirm(self, msg):
+        self._user_message('launch-warning', str(msg))
         return None
 
     def _api_addOption(self, key, spec):

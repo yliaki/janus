@@ -282,6 +282,14 @@ Logging & options:
   instance's hook pops up once). Allowed at load time too (shown, blocking,
   when the session launches). Stop All while a box is open makes the
   blocked call throw, aborting that hook. On the CLI it only logs (no wait).
+- `Janus.confirm(...args)` — like `warn`, but the user can turn back: the
+  dialog has **Play anyway** and **Back** (Cancel in the desktop window).
+  Play anyway: the script continues. Back: the session stops as with Stop
+  All, and the call throws, aborting the hook. For use in `play` and the
+  other hooks before the game starts, for what only the launch knows (e.g.
+  which profile player 1 has); what every player should read goes in
+  `Game.launchMessage`. Not allowed at load time and in read-only hooks. On
+  the CLI it only logs and continues.
 - `Janus.error(...args)` — like `warn` (critical dialog), then **throws**,
   aborting the current hook — so from `play`/`buildCommand`/... the
   instance's launch fails. In post-spawn hooks (`onInstanceStarted`,

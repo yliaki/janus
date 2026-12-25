@@ -1039,6 +1039,21 @@ class MainWindow(QMainWindow):
     def _on_script_message(self, level, text, done):
         # Modal: the hook that raised it is blocked until done() — the
         # launch resumes only once the user has closed the box.
+        if level == 'launch-warning':       # Janus.confirm
+            box = QMessageBox(QMessageBox.Warning, "Before you play", text, parent=self)
+            box.setTextFormat(Qt.PlainText)
+            play = box.addButton("Play anyway", QMessageBox.AcceptRole)
+            box.addButton(QMessageBox.Cancel)
+            box.setDefaultButton(play)
+            ok = False
+            try:
+                box.exec()
+                ok = box.clickedButton() is play
+                if not ok and self._launcher.is_running():
+                    self._on_stop()
+            finally:
+                done(ok)
+            return
         box = QMessageBox(
             QMessageBox.Critical if level == 'error' else QMessageBox.Warning,
             "Handler script " + level, text, QMessageBox.Ok, self)

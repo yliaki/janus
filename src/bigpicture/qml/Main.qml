@@ -82,6 +82,12 @@ Window {
         function onMessageChanged() {
             if (backend.messageText !== "") win.restore()
         }
+        // During a session the pads are Janus input's: only for a message.
+        function onSessionButton(btn) {
+            if (!win.active || backend.messageText === "") return
+            inputMode.mouse = false
+            win.dispatch(btn, -1)
+        }
         function onSetupRequested() { padSetup.open() }
         function onRemoveMappingRequested(guid, name) { padSetup.askRemove(guid, name) }
         // A non-Steam game's setup was abandoned (B, or a step failed).

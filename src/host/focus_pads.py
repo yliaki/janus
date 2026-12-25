@@ -11,7 +11,9 @@ input each player's virtual Xbox pad (padd.py), in Steam Input mode the
 physical pad. The press still reaches the game (usually its pause menu).
 
 The same watcher reports Start+Select held together (on_combo), which the
-launcher turns into "hold to quit the games" (quit_overlay.py).
+launcher turns into "hold to quit the games" (quit_overlay.py), and the buttons
+that answer a message (on_button): in Janus input the physical pads are
+grabbed, so Big Picture itself doesn't see them during a session.
 """
 
 import os
@@ -25,6 +27,9 @@ BTN_SELECT = 0x13a
 BTN_START = 0x13b
 _COMBO = {BTN_START, BTN_SELECT}
 EV_KEY = 1
+EV_ABS = 3
+_HAT_Y = 0x11
+_BUTTONS = {0x130: 'a', 0x131: 'b', 0x133: 'x', 0x134: 'y', BTN_START: 'start'}
 _EVENT = struct.Struct('llHHi')
 
 # One-shot KWin script: if the active window isn't a tile, un-minimize and
@@ -67,8 +72,10 @@ class StartWatcher:
     set_pad()/remove_pad()."""
 
     def __init__(self, on_start: Callable[[object], None],
-                 on_combo: Optional[Callable[[object, bool], None]] = None):
+                 on_combo: Optional[Callable[[object, bool], None]] = None,
+                 on_button: Optional[Callable[[str], None]] = None):
         self.on_start = on_start
+        self.on_button = on_button           # name as in gamepad.py
         self.on_combo = on_combo
         self._held: Dict[int, set] = {}          # fd -> held combo buttons
         self._pads: Dict[object, str] = {}       # key -> /dev/input/eventN
@@ -156,6 +163,14 @@ class StartWatcher:
                     continue
                 for off in range(0, len(data) - _EVENT.size + 1, _EVENT.size):
                     _, _, t, code, val = _EVENT.unpack_from(data, off)
+                    name = (_BUTTONS.get(code) if t == EV_KEY and val == 1 else
+                            {-1: 'up', 1: 'down'}.get(val) if t == EV_ABS and code == _HAT_Y
+                            else None)
+                    if name and self.on_button is not None:
+                        try:
+                            self.on_button(name)
+                        except Exception as e:  # noqa: BLE001
+                            print(f'[janus] button watcher: {e}', flush=True)
                     if t == EV_KEY and code in _COMBO and val in (0, 1):
                         self._combo_event(fd, code, val == 1)
                     if t == EV_KEY and code == BTN_START and val == 1:

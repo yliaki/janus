@@ -369,6 +369,36 @@ def test_user_messages_block(tmp):
     s2.finish()
 
 
+def test_confirm(tmp):
+    """Janus.confirm: play anyway goes on, going back aborts the hook."""
+    import threading
+    for ui in (None, threading.get_ident()):        # shown here / a worker waits
+        for ok in (True, False):
+            s = make_script(tmp, 'Game.play = function (c) { Janus.confirm("sure?"); return "on"; };', appid=997)
+            got, out = [], {}
+
+            def notify(level, text, done, ok=ok):
+                got.append((level, text))
+                done() if ok else done(False)
+            s.set_notify(notify, ui_thread=ui)
+
+            def play():
+                try:
+                    out['r'] = s.invoke('play', ctx={})['ret']
+                except scripting.HandlerError as e:
+                    out['e'] = str(e)
+            t = threading.Thread(target=play)
+            t.start()
+            t.join(5)
+            check(got == [('launch-warning', 'sure?')], f'asked: {got}')
+            check(out.get('r') == 'on' if ok else 'cancelled' in out.get('e', ''), f'answer {ok}: {out}')
+            s.finish()
+    s = make_script(tmp, 'Game.play = function (c) { Janus.confirm("x"); return 1; };', appid=996)
+    check(s.invoke('play', ctx={})['ret'] == 1, 'CLI: goes on')
+    s.finish()
+    check(_raises(lambda: make_script(tmp, 'Janus.confirm("x");', appid=995)) is not None, 'not at load time')
+
+
 def test_stop_aborts_run(tmp):
     """Stop ends a Janus.run a hook waits on (it would hold the script's lock,
     and the GUI with it), but not the ones Game.onStop starts."""

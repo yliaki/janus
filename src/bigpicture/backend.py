@@ -424,6 +424,7 @@ class Backend(QObject):
     statusChanged = Signal()
     messageChanged = Signal()
     launchFinished = Signal()
+    sessionButton = Signal(str)   # a button of a pad that Janus input holds
     profilesChanged = Signal()
     setupRequested = Signal()     # "Set up a controller…" chosen in the options
     removeMappingRequested = Signal(str, str)   # guid, pad name: confirm first
@@ -511,6 +512,7 @@ class Backend(QObject):
             lambda i, lobby: self._set_row(i, lobby=str(lobby)))
         self._launcher.allFinished.connect(self._on_all_finished)
         self._launcher.scriptMessage.connect(self._on_script_message)
+        self._launcher.padButton.connect(self.sessionButton)
         # Dynamic players: a re-flow uses the layout this player count would
         # get on the players screen (remembered, else the default).
         self._launcher.layout_for = self._session_layout
@@ -1890,12 +1892,20 @@ class Backend(QObject):
             self.launchFinished.emit()
             self.refreshProfileInfo()     # the session wrote saves
 
-    # --- handler messages (Janus.warn / Janus.error) -----------------------
+    # --- handler messages (Janus.warn / error / confirm) -----------------------
 
     def _on_script_message(self, level, text, done):
         # The hook that raised it blocks until done() — i.e. until the
         # player dismisses the popup.
-        self._show_message(level, text, done)
+        if level != 'launch-warning':
+            self._show_message(level, text, done)
+            return
+
+        def back():
+            if self._running:
+                self.stop()         # the players screen again
+            done(False)
+        self._show_message(level, text, done, cancel=back)
 
     def _show_message(self, level, text, done, cancel=None, accept='', other=None):
         """Show a popup; done() runs when it's dismissed. With *cancel* it's

@@ -264,6 +264,7 @@ class LauncherService(QObject):
     allFinished = Signal()
     stopRequested = Signal()              # global Alt+2 hotkey
     _padQuitCombo = Signal(object, bool)  # watcher thread: pad key, Start+Select held
+    padButton = Signal(str)               # watcher thread: a button of a pad Janus input holds
     lobbyDetected = Signal(int, str)      # instance_index, lobby_id
     scriptMessage = Signal(str, str, object)  # level, text, done() callback
     # Dynamic players: the tiles moved (a player left or joined).
@@ -376,7 +377,10 @@ class LauncherService(QObject):
     def _watch_pad(self, index: int):
         if self._start_watch is None:
             self._start_watch = focus_pads.StartWatcher(
-                self._on_pad_start, on_combo=self._padQuitCombo.emit)
+                self._on_pad_start, on_combo=self._padQuitCombo.emit,
+                # Steam Input leaves the pads free: they'd count twice.
+                on_button=(self.padButton.emit if self._launch_common.get('input_nodes')
+                           is not None else None))
             # Hidden until Start+Select is held: started now, it is up well
             # within QUIT_ARM_S.
             self._spawn_quit_overlay()
