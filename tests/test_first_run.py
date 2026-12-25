@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""first_run.SteamLaunchWatch: Steam's logs tell a failed or cancelled launch."""
+"""first_run: when it's needed, and what Steam's logs say about a launch."""
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src' / 'host'))
 import first_run  # noqa: E402
@@ -77,6 +78,28 @@ def test_no_logs_dir():
     w = first_run.SteamLaunchWatch(7, None)
     w.poll(1.0)
     assert w.failed is None and w.released_at is None
+
+
+def test_needed_with_own_resolver():
+    """onGameResolved doesn't skip the first run of a handler naming a .exe."""
+    library = Path(tempfile.mkdtemp())
+    game = SimpleNamespace(appid=7, library_path=library, install_dir=library / 'game')
+    game.install_dir.mkdir()
+    (game.install_dir / 'game.exe').write_bytes(b'MZ')
+
+    def script(non_steam=False, **values):
+        return SimpleNamespace(non_steam=non_steam, get=values.get,
+                               has_hook=lambda name: name == 'onGameResolved')
+
+    assert first_run.needed(game, script(exeName='game.exe'))
+    assert first_run.needed(game, script(launchCommand='"My Game.exe" -x'))
+    assert not first_run.needed(game, script(launchCommand='dotnet/dotnet game.dll'))
+    assert not first_run.needed(game, script())
+    assert not first_run.needed(game, script(non_steam=True, exeName='game.exe'))
+    info = first_run.config_info(game)
+    info.parent.mkdir(parents=True)
+    info.write_text('')
+    assert not first_run.needed(game, script(exeName='game.exe'))
 
 
 if __name__ == '__main__':

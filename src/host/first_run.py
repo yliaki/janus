@@ -38,17 +38,31 @@ def config_info(game) -> Path:
 
 def needed(game, script=None) -> bool:
     """True for a Steam game whose Windows build is installed but which Steam
-    has never started (no Proton prefix yet). Non-Steam games and handlers
-    that resolve the game themselves (Game.onGameResolved) never need it."""
-    if script is not None and (getattr(script, 'non_steam', False)
-                               or script.has_hook('onGameResolved')):
-        return False
+    has never started (no Proton prefix yet). Never for non-Steam games. A
+    handler that resolves the game itself (Game.onGameResolved) needs it only
+    if it names a .exe, which takes Proton whatever the hook does."""
+    if script is not None:
+        if getattr(script, 'non_steam', False):
+            return False
+        if script.has_hook('onGameResolved') and not _names_exe(script):
+            return False
     try:
         if config_info(game).exists():
             return False
         return prereqs.installed_build(game.install_dir) == prereqs.WINDOWS
     except (OSError, AttributeError):
         return False
+
+
+def _names_exe(script) -> bool:
+    """True if the handler's launch command, else its executable, is a .exe."""
+    command = script.get('launchCommand')
+    if command:
+        try:
+            command = steam._launch_command_parts(command)[0]
+        except (ValueError, IndexError):
+            return False
+    return (command or script.get('exeName') or '').lower().endswith('.exe')
 
 
 def message(game) -> str:
