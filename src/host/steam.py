@@ -2352,12 +2352,14 @@ def launch_steam_game(
         # Unity mods (Game.unityUiScale / bepinexPlugins) go next to the exe.
         if script is not None and bepinex.needed(script, tile):
             exe_arg = next((a for a in cmd if a.startswith(mirror_str)
-                            and a.lower().endswith('.exe')), None)
+                            and (a.lower().endswith('.exe') if not game.is_native
+                                 else os.path.isfile(a))), None)
             if exe_arg is None:
                 script._user_message('warning', 'Unity mods not installed: '
-                                     'no .exe in the launch command.')
-            else:
-                bepinex.deploy(script, cwd, Path(exe_arg), env, game.is_proton, tile)
+                                     'no game executable in the launch command.')
+            elif bepinex.deploy(script, cwd, Path(exe_arg), env, game.is_proton,
+                                tile) and game.is_native:
+                cmd = bepinex.preload_command(cmd, exe_arg)
         # Unreal per-screen UI fit (Game.unrealUiFit): UE4SS next to the exe.
         if script is not None and unreal.mod_needed(script, tile):
             exe_arg = next((a for a in cmd if a.startswith(mirror_str)

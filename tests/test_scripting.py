@@ -516,6 +516,23 @@ def test_unity_ui_scale(tmp):
     plugins = sorted(x.name for x in (mirror / 'Game' / 'BepInEx' / 'plugins').iterdir())
     check(plugins == ['Fix.dll'] and 'JANUS_UI_SCALE' not in env, f'plugins: {plugins}')
 
+    # Native: libdoorstop, a real copy of the executable, preloaded into the game only.
+    (inst / 'Game.x86_64').write_text('')
+    shutil.rmtree(mirror)
+    mirror.mkdir()
+    (mirror / 'Game').symlink_to(inst)
+    env = {}
+    exe = mirror / 'Game' / 'Game.x86_64'
+    check(bepinex.deploy(s2, mirror, exe, env, False), 'native deploy')
+    check((mirror / 'Game' / 'libdoorstop.so').is_file() and not exe.is_symlink()
+          and not (mirror / 'Game' / 'winhttp.dll').exists()
+          and not (inst / 'libdoorstop.so').exists(), 'native files in the mirror only')
+    check(env['DOORSTOP_ENABLED'] == '1' and 'LD_PRELOAD' not in env
+          and 'WINEDLLOVERRIDES' not in env, f'native env: {env}')
+    cmd = bepinex.preload_command(['run', '--', str(exe), '-x'], str(exe))
+    check(cmd[:4] == ['run', '--', '/bin/sh', '-c'] and cmd[-2:] == [str(exe), '-x'],
+          f'preload: {cmd}')
+
 
 def _raises(fn):
     try:

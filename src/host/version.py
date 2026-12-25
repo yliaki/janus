@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 from typing import Optional, Tuple
 
-BASE = '1.0.4'           # bump for releases; scripts/package.py uses it
+BASE = '1.0.5'           # bump for releases; scripts/package.py uses it
 
 _ROOT = Path(__file__).resolve().parent.parent.parent
 MIN_DECL = re.compile(

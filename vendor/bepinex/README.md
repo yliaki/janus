@@ -15,6 +15,15 @@ Loading under Proton: copy the contents of `win_x64/` next to the game exe
 BepInEx writes `BepInEx/config`, `cache`, `LogOutput.log` there at runtime,
 so it must be a copy, not a symlink into this directory.
 
+## Linux (native games)
+
+`linux_x64/` is from `BepInEx_linux_x64_5.4.23.6.zip` of the same project
+(sha256 `f8ac87a97fb1ef85451c04ace1fddb7dd7eb0b079c179b989d6bc462c98bd365`):
+`BepInEx/core/`, `libdoorstop.so` (UnityDoorstop, LGPL-2.1), `changelog.txt`
+and `.doorstop_version`. Only `Game.bepinexPlugins` uses it. Doorstop is
+preloaded into the game's process alone, and the mirror gets a real copy of
+the game executable.
+
 ## Licences (`licenses/`)
 
 | Component | Files | Licence | Source |

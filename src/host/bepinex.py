@@ -1,4 +1,4 @@
-"""BepInEx 5 deployment for Unity (Mono) games under Proton.
+"""BepInEx 5 deployment for Unity (Mono) games, under Proton or native.
 
 Two handler sheet fields turn it on (SCRIPTING.md):
 
@@ -17,7 +17,9 @@ Two handler sheet fields turn it on (SCRIPTING.md):
   children) that never limit the fit — markers pinned to the screen edge,
   decorations hanging off screen (``JANUS_UI_IGNORE``).
 - ``Game.bepinexPlugins = ["MyFix.dll", ...]``: extra BepInEx plugins, paths
-  relative to the handler's payload dir (or absolute). Always deployed.
+  relative to the handler's payload dir (or absolute). Always deployed. These
+  also work in native Linux games (Doorstop's libdoorstop.so, preloaded into
+  the game only); the UI scale and resize plugin is for Proton only.
 - ``Game.resizeGame = "unity"`` (dynamic players, resize.py): the plugin is
   deployed even at UI scale 1.0 and keeps the game at the size Janus writes
   to ``$JANUS_SIZE_FILE`` (its tile, re-flowed as players join and leave).
@@ -35,6 +37,7 @@ from typing import List, Optional, Tuple
 
 _REPO = Path(__file__).resolve().parent.parent.parent
 BEPINEX_DIR = _REPO / 'vendor' / 'bepinex' / 'win_x64'
+BEPINEX_LINUX_DIR = _REPO / 'vendor' / 'bepinex' / 'linux_x64'
 UI_SCALE_PLUGIN = _REPO / 'vendor' / 'unity_uiscale' / 'JanusUiScale.dll'
 
 # The auto-generated handler option (Game.unityUiScale).
@@ -138,6 +141,16 @@ def _materialize(root: Path, rel: Path) -> Path:
     return cur
 
 
+def preload_command(cmd: List[str], exe: str) -> List[str]:
+    """*cmd* with Doorstop preloaded into *exe* (the native game) only, so
+    gamescope and the container tools never load it."""
+    i = cmd.index(exe)
+    return cmd[:i] + [
+        '/bin/sh', '-c',
+        'LD_PRELOAD="$JANUS_DOORSTOP_LIB${LD_PRELOAD:+:$LD_PRELOAD}" exec "$0" "$@"',
+    ] + cmd[i:]
+
+
 def _unity_data_dir(exe: Path) -> Optional[Path]:
     data = exe.with_name(exe.stem + '_Data')
     if data.is_dir():
@@ -166,7 +179,14 @@ def deploy(script, mirror_root: Path, exe: Path, env: dict,
         return False
 
     if not is_proton:
-        return skip('only Proton (Windows) Unity games are supported for now.')
+        # Native: only the handler's own plugins (the UI scale, resize and
+        # background plugin is untested there).
+        if use_ui or resize or background:
+            script._user_message('warning', 'UI scale, resizing and run-in-'
+                                 'background need the Windows (Proton) build.')
+            use_ui = resize = background = False
+        if not plugins:
+            return False
     try:
         # Unresolved on purpose: the exe dir may be a symlink into the install.
         rel_dir = Path(os.path.abspath(exe.parent)).relative_to(
@@ -176,7 +196,8 @@ def deploy(script, mirror_root: Path, exe: Path, env: dict,
     data = _unity_data_dir(exe)
     if data is None:
         return skip(f'no <game>_Data folder next to {exe.name} — not a Unity game?')
-    if not (data / 'Managed').is_dir() or (exe.parent / 'GameAssembly.dll').exists():
+    if not (data / 'Managed').is_dir() or any(
+            (exe.parent / n).exists() for n in ('GameAssembly.dll', 'GameAssembly.so')):
         return skip('this is an IL2CPP Unity game; BepInEx 5 needs a Mono one.')
     for p in plugins:
         if not p.is_file():
@@ -195,21 +216,38 @@ def deploy(script, mirror_root: Path, exe: Path, env: dict,
         shutil.copytree(src, bep, symlinks=False)
         print(f'[janus] BepInEx: using the game\'s own install ({src})', flush=True)
     else:
-        shutil.copytree(BEPINEX_DIR / 'BepInEx', bep, dirs_exist_ok=True)
-    for name in ('winhttp.dll', 'doorstop_config.ini', '.doorstop_version'):
+        shutil.copytree((BEPINEX_DIR if is_proton else BEPINEX_LINUX_DIR) / 'BepInEx',
+                        bep, dirs_exist_ok=True)
+    src, names = ((BEPINEX_DIR, ('winhttp.dll', 'doorstop_config.ini', '.doorstop_version'))
+                  if is_proton else
+                  (BEPINEX_LINUX_DIR, ('libdoorstop.so', '.doorstop_version')))
+    for name in names:
         dst = exe_dir / name
         if dst.is_symlink() or dst.exists():
             continue                     # the game's own Doorstop
-        shutil.copy2(BEPINEX_DIR / name, dst)
+        shutil.copy2(src / name, dst)
     pdir = bep / 'plugins'
     pdir.mkdir(parents=True, exist_ok=True)
     for p in ([UI_SCALE_PLUGIN] if use_ui or resize or background else []) + plugins:
         shutil.copy2(p, pdir / p.name)
 
-    overrides = env.get('WINEDLLOVERRIDES', '')
-    if 'winhttp' not in overrides:
-        env['WINEDLLOVERRIDES'] = (f'{overrides};winhttp=n,b' if overrides
-                                   else 'winhttp=n,b')
+    if is_proton:
+        overrides = env.get('WINEDLLOVERRIDES', '')
+        if 'winhttp' not in overrides:
+            env['WINEDLLOVERRIDES'] = (f'{overrides};winhttp=n,b' if overrides
+                                       else 'winhttp=n,b')
+    else:
+        # Unity looks for its data folder beside the executable's real path,
+        # which must be the mirror, where BepInEx is.
+        game_exe = exe_dir / exe.name
+        if game_exe.is_symlink():
+            real = game_exe.resolve()
+            game_exe.unlink()
+            shutil.copy2(real, game_exe)
+        env['DOORSTOP_ENABLED'] = '1'
+        env['DOORSTOP_TARGET_ASSEMBLY'] = str(bep / 'core' / 'BepInEx.Preloader.dll')
+        # Not LD_PRELOAD itself: preload_command() sets that for the game only.
+        env['JANUS_DOORSTOP_LIB'] = str(exe_dir / 'libdoorstop.so')
     if use_ui:
         env['JANUS_UI_SCALE'] = f'{scale:g}'
         if script.get('unityUiScaleGroups'):
