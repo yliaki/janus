@@ -265,7 +265,7 @@ Goldberg variants:
   log on only for `ctx.verbose` (`-v`), where you need it to debug. Leave `[Logging]
   UnityLogListening` alone: `false` made V Rising (BepInEx 6) quit right after start-up.
   Each game needs its own `BepInEx/` (in its mirror), never one folder that several games log
-  into. Example: `v-rising/`.
+  into.
 - Resolution memory outside config files: Unity keeps it in the registry
   (`HKCU\Software\<company>\<game>`, `Screenmanager Resolution Width_h182942802` etc.). The
   prefix isn't running before launch, so `play()` can edit `<prefix>/user.reg` as text
@@ -436,4 +436,3 @@ Get any of these from the hub to read them (`janus-cli hub get <appid>` → `~/.
 | View size mod (magic numbers), co-op mod setup | `noita/` |
 | BepInEx plugin answering a start screen (Harmony postfix on its `Start`) | `lethal-company/` |
 | Auto-join without `+connect_lobby`: plugin finds the lobby owned by player 1's Steam ID (`ctx.players`) and calls the game's own join | `mycopunk/` |
-| BepInEx 6 (IL2CPP) plugin: host and auto-join through the game's own calls over a loopback "where is the world" port, interop assemblies made once and shared by hard links, window follows the tile | `v-rising/` |
