@@ -539,8 +539,10 @@ def cmd_setup(args):
     one of its actions (--action)."""
     import nonsteam
     script = _load_script_for_args(args)
-    if not script.non_steam:
-        print(f"{args.appid} is a Steam game: Steam installs it.", file=sys.stderr)
+    if not script.non_steam and not args.action:
+        print(f"{args.appid} is a Steam game: Steam installs it."
+              + ''.join(f"\nAction (--action {k}): {s['label']}"
+                        for k, s in nonsteam.menu_actions(script)), file=sys.stderr)
         sys.exit(1)
     script.progress = lambda text: None      # Janus.progress already logs
     actions = dict(script.action_specs)
@@ -802,9 +804,9 @@ Examples:
 
     # setup command (non-Steam games)
     setup_parser = subparsers.add_parser(
-        'setup', help="Set up a non-Steam game (or run one of its actions)")
+        'setup', help="Set up a non-Steam game, or run one of a game's actions")
     setup_parser.add_argument('appid', type=scripting.parse_game_key, metavar='GAME',
-                              help='Non-Steam game id (its handler\'s Game.id)')
+                              help='Non-Steam game id (its handler\'s Game.id); with --action also a Steam appid')
     setup_parser.add_argument('--action', metavar='KEY',
                               help="Run this action of the handler's instead")
     setup_parser.add_argument('-y', '--yes', action='store_true',

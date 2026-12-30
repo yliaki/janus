@@ -342,14 +342,20 @@ Processes (argv arrays only — no shell strings, by design):
 - `Janus.run(argv, {cwd?, env?, timeout?=20})` → `{code, stdout, stderr}`.
   Stopping the session kills a command that a hook is waiting on, and the call throws
 - `Janus.spawn(argv, {cwd?, env?})` → pid; killed automatically at session end
+- `Janus.openFolder(path)` → bool (1.0.6): show the folder, made if missing, in
+  the desktop's file manager, which stays open after the session. `false`: nothing
+  could open it, so tell the user the path.
 
-Actions and the web (mainly for non-Steam games' setup, section 12; the
+Actions and the web (actions are for any game; setup is for non-Steam games, section 12; the
 network calls are refused at load time, like the mutating ones):
 - `Janus.addAction(key, {label, description?, menu?=true, run: function (ctx) {...}})`
   — load time only. A button in the game's options (desktop GUI: Settings →
   Game → Setup; Big Picture: Y → Maintenance) when `menu` is true, and/or a
   setup step's fix (`Game.setupCheck` names it). `run(ctx)` gets the setup
   ctx (section 12) and may return a string, shown to the user when it ends.
+  Steam games have these buttons from Janus 1.0.6 (declare it with
+  `Game.minimumJanusVersion`); their ctx has Steam's `installDir` (`""` when
+  not installed) and an empty `gameDir`, so use absolute or `~` paths.
   `Janus.error` inside it fails the action with exactly that message (no JS
   stack; any other exception is shown as `<label>: TypeError: …`). Runs on a
   worker thread behind a progress popup; CLI: `janus-cli setup GAME --action KEY`.

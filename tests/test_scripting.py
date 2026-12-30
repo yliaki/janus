@@ -675,6 +675,33 @@ def test_actions_and_setup(tmp):
         nonsteam.DATA_ROOT = orig_root
 
 
+def test_steam_game_action_opens_folder(tmp):
+    import nonsteam
+    seen, bindir = tmp / 'seen', tmp / 'bin'
+    bindir.mkdir()
+    (bindir / 'xdg-open').write_text(
+        f'#!/bin/sh\nprintf "%s|%s" "$1" "${{PYTHONPATH-unset}}" > "{seen}"\n')
+    (bindir / 'xdg-open').chmod(0o755)
+    orig = {k: os.environ.get(k) for k in ('PATH', 'PYTHONPATH')}
+    os.environ['PATH'] = f"{bindir}:{os.environ['PATH']}"
+    os.environ['PYTHONPATH'] = '/janus/pylib'
+    try:
+        s = make_script(tmp, """
+            Janus.addAction("mods", {label: "Open mods folder", run: function (ctx) {
+                if (ctx.gameDir !== "") Janus.error("no gameDir for a Steam game");
+                return String(Janus.openFolder("%s/mods"));
+            }});
+        """ % tmp, appid=999999999)
+        check([k for k, _ in nonsteam.menu_actions(s)] == ['mods'], 'a Steam game has buttons')
+        check(nonsteam.run_action(s, 'mods') == 'true', 'folder opened')
+        check(seen.read_text() == f'{tmp}/mods|unset', "made, opened without Janus's Python")
+        (bindir / 'xdg-open').write_text('#!/bin/sh\nexit 4\n')
+        check(nonsteam.run_action(s, 'mods') == 'false', 'nothing could open it')
+    finally:
+        for k, v in orig.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
 def test_wrapper_script(tmp):
     import nonsteam
     base = {'HOME': '/h', 'GONE': '1', 'BASH_FUNC_x%%': '() { :; }'}

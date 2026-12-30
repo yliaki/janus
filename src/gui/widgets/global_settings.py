@@ -544,14 +544,16 @@ class GlobalSettings(QWidget):
     def set_setup(self, status, actions):
         """Show a non-Steam game's setup state (nonsteam.setup_status) and
         buttons: its fix when not ready, then *actions* [(key, spec)] (the
-        maintenance ones). status None hides the box (a Steam game)."""
-        self._setup_box.setVisible(status is not None)
+        maintenance ones). status None: a Steam game, only its buttons."""
+        self._setup_box.setVisible(status is not None or bool(actions))
+        self._setup_box.setTitle("Setup" if status is not None else "Actions")
+        self._setup_label.setVisible(status is not None)
         while self._setup_buttons.count():
             w = self._setup_buttons.takeAt(0).widget()
             if w is not None:
                 w.deleteLater()
         if status is None:
-            return
+            status = {'ready': True, 'status': ''}
         if status['ready']:
             self._setup_label.setText("Ready" + (f": {status['status']}" if status['status'] else "."))
             self._setup_label.setStyleSheet("")

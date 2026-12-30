@@ -60,6 +60,7 @@ class MainWindow(QMainWindow):
         # Non-Steam game (nonsteam.py): its handler, kept loaded for setup
         # steps and actions.
         self._setup_script = None
+        self._action_script = None      # any handler with buttons (Steam too)
         self._progress = None         # QProgressDialog while an action runs
 
         # Shared models
@@ -189,7 +190,7 @@ class MainWindow(QMainWindow):
             info['specs'] = hs.option_specs
             if hs.get('name'):
                 info['label'] = f"{path.name} ({hs.get('name')})"
-            if hs.non_steam:
+            if hs.non_steam or nonsteam.menu_actions(hs):
                 info['script'] = hs
         except scripting.HandlerError as e:
             info['error'] = str(e)
@@ -286,7 +287,9 @@ class MainWindow(QMainWindow):
         """The Settings "Setup" box and the owner's name in the slot menus."""
         hs = self._setup_script
         if hs is None:
-            self._global_settings.set_setup(None, [])
+            actions = self._action_script
+            self._global_settings.set_setup(
+                None, nonsteam.menu_actions(actions) if actions else [])
             SlotItem.owner_display = None
             self._owner = None
             return
@@ -300,7 +303,7 @@ class MainWindow(QMainWindow):
         """Run a handler action on a worker thread behind a progress dialog;
         then() once it has succeeded. With *then* (a setup step), a failure
         offers Try again, which runs then() too: it checks the setup again."""
-        hs = self._setup_script
+        hs = self._action_script
         if hs is None or self._progress is not None:
             return
         label = dict(hs.action_specs)[key]['label']
@@ -368,10 +371,11 @@ class MainWindow(QMainWindow):
 
         # Handler script drives the default state of every setting.
         self._script_info = self._load_handler_info(appid)
-        self._setup_script = self._script_info.get('script')
-        if self._setup_script is not None:
-            self._setup_script.progress = self._actionProgress.emit
-            self._setup_script.set_notify(self._setupMessage.emit,
+        hs = self._action_script = self._script_info.get('script')
+        self._setup_script = hs if hs is not None and hs.non_steam else None
+        if hs is not None:
+            hs.progress = self._actionProgress.emit
+            hs.set_notify(self._setupMessage.emit,
                                           ui_thread=threading.get_ident())
         self._refresh_setup()
         self._layout_editor.set_side_by_side_first(

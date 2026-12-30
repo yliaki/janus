@@ -33,8 +33,8 @@ from typing import Dict, List, Optional
 import game_args
 import profiles
 import scripting
-from steam import (apply_hook_env, apply_janus_input_env, apply_perf_env, wrap_in_gamescope,
-                   wrap_input_namespace)
+from steam import (apply_hook_env, apply_janus_input_env, apply_perf_env, find_app_install_dir,
+                   wrap_in_gamescope, wrap_input_namespace)
 
 DATA_ROOT = Path.home() / '.local' / 'share' / 'janus' / 'games'
 RUN_ROOT = Path.home() / '.local' / 'share' / 'janus' / 'run'
@@ -75,12 +75,19 @@ class NonSteamGame:
 
 
 def base_ctx(script) -> Dict:
-    """ctx for setupCheck, owner and actions (no instance)."""
-    key = script.get('id')
-    d = game_dir(key)
-    d.mkdir(parents=True, exist_ok=True)
+    """ctx for setupCheck, owner and actions (no instance). For a Steam
+    game's actions: installDir is Steam's ('' when it isn't installed) and
+    there is no gameDir."""
+    if script.non_steam:
+        key = script.get('id')
+        d = game_dir(key)
+        d.mkdir(parents=True, exist_ok=True)
+        game, install = str(d), str(d)
+    else:
+        key = script.appid
+        game, install = '', str(find_app_install_dir(key) or '')
     return {'appid': key, 'gameName': str(script.get('name') or key),
-            'gameDir': str(d), 'installDir': str(d),
+            'gameDir': game, 'installDir': install,
             'profilesDir': str(profiles.DATA_DIR),
             'options': script.options, 'memTotalMb': mem_total_mb(),
             'verbose': script.verbose}

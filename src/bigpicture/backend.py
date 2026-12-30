@@ -480,6 +480,7 @@ class Backend(QObject):
         # Non-Steam game (nonsteam.py): its handler, kept loaded for setup
         # steps and actions; the owner account replacing the Steam account.
         self._setup_script = None
+        self._action_script = None      # any handler with buttons (Steam too)
         self._owner = None                 # {name, label} or None
         self._after_setup = None           # what to do once setup is complete
         self._setup_fail = None            # ... and when it's abandoned
@@ -605,14 +606,17 @@ class Backend(QObject):
             self._show_message('warning', conflict, lambda: None)
         self._option_specs, sheet = [], {}
         self._setup_script, self._owner = None, None
+        self._action_script = None
         if self._handler_path is not None:
             try:
                 hs = scripting.HandlerScript(self._handler_path, appid,
                                              option_values=cfg.script_options)
                 self._option_specs, sheet = hs.option_specs, hs.sheet
-                if hs.non_steam:
+                if hs.non_steam or nonsteam.menu_actions(hs):
                     hs.progress = self._actionProgress.emit
                     hs.set_notify(self._setupMessage.emit, ui_thread=threading.get_ident())
+                    self._action_script = hs
+                if hs.non_steam:
                     self._setup_script = hs
                     self._owner = nonsteam.owner(hs)
             except scripting.HandlerError as e:
@@ -675,7 +679,7 @@ class Backend(QObject):
                            cancel=fail, accept=st['actionLabel'])
 
     def _start_action(self, key, recheck=False):
-        script = self._setup_script
+        script = self._action_script
         label = dict(script.action_specs)[key]['label']
         self._show_message('busy', label + '…', lambda: None)
 
@@ -721,7 +725,7 @@ class Backend(QObject):
     @Slot(str)
     def runAction(self, key):
         """A maintenance action from the options panel ("Open Prism Launcher")."""
-        if self._setup_script is not None and key in dict(self._setup_script.action_specs):
+        if self._action_script is not None and key in dict(self._action_script.action_specs):
             self._after_setup = self._setup_fail = None
             self._start_action(key)
 
@@ -1168,9 +1172,10 @@ class Backend(QObject):
                         'type': typ, 'display': display,
                         'text': '' if val is None else str(val),
                         'group': str(spec.get('group') or 'Game')})
-        if self._setup_script is not None:
-            st = nonsteam.setup_status(self._setup_script)
-            for key, spec in nonsteam.menu_actions(self._setup_script):
+        if self._action_script is not None:
+            st = (nonsteam.setup_status(self._setup_script)
+                  if self._setup_script is not None else {'status': ''})
+            for key, spec in nonsteam.menu_actions(self._action_script):
                 out.append({'key': '!' + key, 'label': str(spec['label']),
                             'description': str(spec.get('description', '')) +
                             (f"\n\nInstalled: {st['status']}" if st['status'] else ''),

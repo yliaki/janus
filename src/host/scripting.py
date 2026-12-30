@@ -328,6 +328,7 @@ globalThis.Janus = {
 
     run: (argv, opts) => __h('run', [argv, opts || {}]),
     spawn: (argv, opts) => __h('spawn', [argv, opts || {}]),
+    openFolder: (p) => __h('openFolder', [p]),
 
     // A button in the game's options (and a setup step's fix): spec =
     // {label, description?, menu?: true, run: function (ctx) {...}}. The
@@ -701,7 +702,7 @@ class HandlerScript:
     _MUTATING_APIS = {
         'writeFile', 'writeLines', 'replaceLine', 'iniSet', 'writeJson',
         'jsonSet', 'mkdir', 'copy', 'move', 'remove', 'symlink',
-        'deployPayload', 'binaryPatch', 'backup', 'run', 'spawn',
+        'deployPayload', 'binaryPatch', 'backup', 'run', 'spawn', 'openFolder',
         # network: slow, and selecting a game must not touch the web
         'fetchJson', 'download', 'extract', 'confirm',
     }
@@ -1119,6 +1120,33 @@ class HandlerScript:
         if proc.janus_aborted:
             raise HandlerError('the session was stopped')
         return {'code': proc.returncode, 'stdout': out, 'stderr': err}
+
+    def _api_openFolder(self, p):
+        """Show a folder (made if missing) in the desktop's file manager.
+        False when nothing could open it."""
+        path = self._resolve(p)
+        path.mkdir(parents=True, exist_ok=True)
+        # The file manager is the system's program: not Janus's bundled
+        # Python and Qt, and not what Steam preloads.
+        env = {k: v for k, v in os.environ.items() if k not in (
+            'PYTHONPATH', 'PYTHONHOME', 'LD_PRELOAD', 'QT_PLUGIN_PATH',
+            'QT_QPA_PLATFORM', 'QT_QPA_PLATFORM_PLUGIN_PATH',
+            'QML_IMPORT_PATH', 'QML2_IMPORT_PATH')}
+        try:
+            # Its own session, and not in _spawned: it outlives the game.
+            proc = subprocess.Popen(['xdg-open', str(path)], env=env,
+                                    stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL,
+                                    start_new_session=True)
+        except OSError as e:
+            self._log(f"can't open {path}: {e}")
+            return False
+        try:
+            return proc.wait(timeout=3) == 0
+        except subprocess.TimeoutExpired:      # it is the file manager
+            threading.Thread(target=proc.wait, daemon=True).start()
+            return True
 
     def _api_spawn(self, argv, opts):
         self._register_atexit_cleanup()
