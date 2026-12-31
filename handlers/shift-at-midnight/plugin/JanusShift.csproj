@@ -1,0 +1,28 @@
+<!-- Build: see build.sh. BEPINEX = BepInExPack_IL2CPP's BepInExPack folder,
+     INTEROP = the interop assemblies BepInEx generated for the game. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>JanusShift</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <DebugType>none</DebugType>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="JanusShift.cs;UiFit.cs" />
+    <Reference Include="$(BEPINEX)/BepInEx/core/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(BEPINEX)/BepInEx/core/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(BEPINEX)/BepInEx/core/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(INTEROP)/Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(INTEROP)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(INTEROP)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(INTEROP)/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="$(INTEROP)/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="$(INTEROP)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="$(INTEROP)/Unity.InputSystem.dll" Private="false" />
+    <Reference Include="$(INTEROP)/com.rlabrecque.steamworks.net.dll" Private="false" />
+    <Reference Include="$(INTEROP)/Fusion.Runtime.dll" Private="false" />
+    <Reference Include="$(INTEROP)/PhotonVoice.dll" Private="false" />
+  </ItemGroup>
+</Project>

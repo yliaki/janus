@@ -1,0 +1,8 @@
+{
+  "Name": "Janus split screen",
+  "Version": "1.0",
+  "Description": "Auto host/join, intro skip, UI scale and one soundtrack for Janus split screen.",
+  "Author": "Janus",
+  "Assembly": "JanusCoop.dll",
+  "AutoLoad": true
+}
