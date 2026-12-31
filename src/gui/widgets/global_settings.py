@@ -33,6 +33,7 @@ from models.config import (  # noqa: E402
 )
 import about  # noqa: E402
 import scripting  # noqa: E402
+import window_rules  # noqa: E402
 
 # snake_case field -> camelCase sheet key
 _FIELD_TO_SHEET = {v: k for k, v in SHEET_FIELD_MAP.items()}
@@ -172,6 +173,17 @@ class GlobalSettings(QWidget):
             "activate and grab the keyboard when it appears, instead of the keys "
             "staying on the terminal/desktop. Usual fix for a game window that "
             "won't receive keyboard input on KWin Wayland.")
+        # App-wide (window_rules.py), not part of the per-game overrides: it
+        # saves itself and doesn't emit `changed`.
+        self._window_rules = QComboBox()
+        for value, label in window_rules.LABELS.items():
+            self._window_rules.addItem(label, value)
+        self._window_rules.setCurrentIndex(
+            self._window_rules.findData(window_rules.mode()))
+        self._window_rules.setToolTip(window_rules.DESCRIPTION)
+        self._window_rules.currentIndexChanged.connect(
+            lambda _: window_rules.set_mode(self._window_rules.currentData()))
+        layout.addRow("KDE window rules (all games):", self._window_rules)
         self._borderless = chk('borderless', "Borderless (-b)")
         self._nvidia = chk('nvidia', "NVIDIA PRIME")
         self._verbose = chk('verbose', "Verbose logging")

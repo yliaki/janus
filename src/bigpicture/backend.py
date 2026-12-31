@@ -59,6 +59,7 @@ DISPLAY_FIELDS = ('render_scale', 'upscale_filter', 'upscale_sharpness', 'fps_li
 RENDER_SCALES = list(range(25, 101, 5))
 import perf  # noqa: E402
 import shader_cache  # noqa: E402
+import window_rules  # noqa: E402
 UPSCALE_LABELS = {'linear': 'Smooth', 'fsr': 'FSR', 'nis': 'NIS',
                   'nearest': 'Nearest', 'pixel': 'Pixel'}
 assert set(UPSCALE_LABELS) == set(UPSCALE_FILTERS)
@@ -1213,7 +1214,14 @@ class Backend(QObject):
                                'recognised. Set it up again with "Set up a '
                                'controller…".'})
         return (rows[:1] + maps + rows[1:]     # maps after "Set up a controller…"
-                + self._shader_cache_rows() + self._about_rows())
+                + self._window_rows() + self._shader_cache_rows()
+                + self._about_rows())
+
+    def _window_rows(self):
+        """The KWin rule mode for the game tiles (window_rules.py)."""
+        return [{'key': '#windowrules', 'label': 'KDE window rules', 'type': 'choice',
+                 'display': window_rules.LABELS[window_rules.mode()], 'text': '',
+                 'group': 'Windows', 'description': window_rules.DESCRIPTION}]
 
     # --- Storage: shader caches (src/host/shader_cache.py) --------------
     # The size is measured in a thread (tens of GB to walk). A is pressed
@@ -1468,6 +1476,12 @@ class Backend(QObject):
                 self.setupRequested.emit()
             return
         if key.startswith('#about:'):      # info and mouse-only links
+            return
+        if key == '#windowrules':          # two choices: any step switches
+            window_rules.set_mode(window_rules.REMEMBER
+                                  if window_rules.mode() == window_rules.FORCE
+                                  else window_rules.FORCE)
+            self.optionsChanged.emit()
             return
         if key == '#shadercache':
             if delta > 0:

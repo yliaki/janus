@@ -32,6 +32,11 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 try:
+    import window_rules
+except ImportError:                    # imported as src.host.wayland_session
+    from . import window_rules
+
+try:
     import dbus_call
 except ImportError:            # imported as src.host.wayland_session
     from . import dbus_call
@@ -48,6 +53,7 @@ KWINRULES = (Path(os.environ['JANUS_KWIN_CONFIG']) if os.environ.get('JANUS_KWIN
 # Remember lets a window that hides and maps again (Proton games' gamescope does
 # at startup) keep the size it was last given instead of the tile's.
 _FORCE = 2
+_REMEMBER = 4          # the other choice of window_rules.mode()
 # KWin string-match enum: 0=unimportant, 1=exact, 2=substring, 3=regex.
 _EXACT = 1
 
@@ -408,8 +414,10 @@ for (var i = 0; i < ws.length; i++) {{
 
 def _rules_text(tiles: List[Tile], keep_above: bool = False,
                 accept_focus: bool = True, disable_fsp: bool = True,
-                user_rules: str = '') -> str:
+                user_rules: str = '', rule: int = _FORCE) -> str:
     """Render kwinrulesrc for the tiles.
+
+    ``rule`` is how KWin applies them: ``_FORCE`` or ``_REMEMBER``.
 
     Focus-related knobs:
 
@@ -432,26 +440,26 @@ def _rules_text(tiles: List[Tile], keep_above: bool = False,
             f'wmclassmatch={_EXACT}',
             'wmclasscomplete=false',
             f'position={t.x},{t.y}',
-            f'positionrule={_FORCE}',
+            f'positionrule={rule}',
         ]
         if t.w > 0 and t.h > 0:
             # Without it KWin may keep the window at another size: one that
             # doesn't fit the output's logical size gets shrunk to it (a
             # 1920x540 tile came out 1280x540 on a screen that stayed at
             # 150 %), and some KWin versions keep the size a window had.
-            block += [f'size={t.w},{t.h}', f'sizerule={_FORCE}']
+            block += [f'size={t.w},{t.h}', f'sizerule={rule}']
         block += [
             'noborder=true',
-            f'noborderrule={_FORCE}',
+            f'noborderrule={rule}',
             'skiptaskbar=true',
-            f'skiptaskbarrule={_FORCE}',
+            f'skiptaskbarrule={rule}',
         ]
         if keep_above:
-            block += ['above=true', f'aboverule={_FORCE}']
+            block += ['above=true', f'aboverule={rule}']
         if accept_focus:
-            block += ['acceptfocus=true', f'acceptfocusrule={_FORCE}']
+            block += ['acceptfocus=true', f'acceptfocusrule={rule}']
         if disable_fsp:
-            block += ['fsplevel=0', f'fsplevelrule={_FORCE}']
+            block += ['fsplevel=0', f'fsplevelrule={rule}']
         block.append('')
         lines += block
     return merge_rules(user_rules, [t.wmclass for t in tiles], '\n'.join(lines))
@@ -543,6 +551,8 @@ class WaylandSession:
         self.keep_above = keep_above
         self.accept_focus = accept_focus
         self.disable_fsp = disable_fsp
+        # Read once, so a mid-session re-flow writes the same kind of rules.
+        self.rule = _REMEMBER if window_rules.mode() == window_rules.REMEMBER else _FORCE
         # GUI callers run inside a Qt event loop and manage their own teardown;
         # they pass False so we don't clobber Qt's SIGINT/SIGTERM handling.
         self.install_signal_handlers = install_signal_handlers
@@ -699,7 +709,7 @@ class WaylandSession:
         KWINRULES.write_text(_rules_text(
             self.tiles, keep_above=self.keep_above,
             accept_focus=self.accept_focus, disable_fsp=self.disable_fsp,
-            user_rules=_read_rules()))
+            user_rules=_read_rules(), rule=self.rule))
         _kwin_reconfigure()
 
     # -- internals ---------------------------------------------------------
