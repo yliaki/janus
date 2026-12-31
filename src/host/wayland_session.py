@@ -44,8 +44,10 @@ DESKTOP_SCALE_ENV = 'JANUS_DESKTOP_SCALE'
 KWINRULES = (Path(os.environ['JANUS_KWIN_CONFIG']) if os.environ.get('JANUS_KWIN_CONFIG')
              else Path.home() / '.config') / 'kwinrulesrc'
 
-# KWin rule "apply" enum: 2=Apply Initially, 3=Remember, 4=Force, 5=Apply Now.
-_FORCE = 4
+# KWin rule "apply" enum: 2=Force, 3=Apply Initially, 4=Remember, 5=Apply Now.
+# Remember lets a window that hides and maps again (Proton games' gamescope does
+# at startup) keep the size it was last given instead of the tile's.
+_FORCE = 2
 # KWin string-match enum: 0=unimportant, 1=exact, 2=substring, 3=regex.
 _EXACT = 1
 

@@ -30,11 +30,11 @@ import tempfile
 import subprocess
 import sys
 import threading
-from glob import glob as _glob
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import version
+from safe_glob import safe_glob
 
 # --- engine import (vendored fallback) -------------------------------------
 
@@ -415,6 +415,7 @@ class HandlerScript:
         self._lock = threading.RLock()
         self._loading = True
         self._read_only_hook = ''    # hook name while a read-only hook runs
+        self.cancelled = lambda: False   # polled by long searches (Janus.glob)
         self._base_dir: Optional[Path] = None      # resolves relative paths
         self._install_dir: Optional[Path] = None
         self._option_specs: Dict[str, Dict[str, Any]] = {}
@@ -946,7 +947,7 @@ class HandlerScript:
 
     def _api_glob(self, pattern):
         pat = str(self._resolve(pattern))
-        return sorted(_glob(pat, recursive=True))
+        return sorted(safe_glob(pat, self.cancelled))
 
     def _api_mkdir(self, p):
         self._unshare_parents(self._resolve(p) / '_').parent.mkdir(parents=True, exist_ok=True)

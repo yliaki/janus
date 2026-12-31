@@ -867,7 +867,7 @@ def detect_game_args(game: SteamGame) -> List[str]:
 
 
 # Directories inside pfx/drive_c/ that contain writable user data.
-# Everything else (windows/, Program Files/, vrclient/, etc.) gets symlinked.
+# Everything else (windows/, Program Files/, vrclient/, etc.) gets a link per file.
 _COPY_DIRS = {'ProgramData'}
 _SKELETON_DIRS = {'users'}
 
@@ -885,38 +885,124 @@ def _copy_skeleton(source: Path, dest: Path):
             dest_item.mkdir(parents=True, exist_ok=True)
 
 
-def _repair_prefix_links(source: Path, dest: Path) -> int:
-    """Re-point a smart prefix's drive_c symlinks that no longer resolve.
+# In a smart prefix's drive_c, the file that says it is one (see _link_tree).
+_SMART_MARKER = 'janus-smart-prefix'
 
-    A smart prefix links windows/, Program Files/... into the game's own
-    compatdata. When the game is reinstalled into another Steam library, that
-    compatdata moves and every link dangles: Proton then fails setting up the
-    prefix (FileNotFoundError on drive_c/vrclient/bin, 2026-12-09). Each
-    dangling link is pointed at the same item in *source* (the current
-    compatdata), or removed when that has no such item. Returns how many
-    links were fixed."""
+
+def _own_copy(item) -> bool:
+    """Files a smart prefix copies, not links: small data files may be rewritten
+    in place, which follows a link (Steam/steamapps/libraryfolders.vdf at every
+    start). Programs and libraries are big, and replaced by removing them."""
+    return (not item.name.lower().endswith(('.dll', '.exe', '.sys', '.drv', '.ocx', '.cpl'))
+            and item.stat().st_size < 1 << 20)
+
+
+def _link_tree(source: Path, dest: Path, root: Path):
+    """Make *dest* a real directory tree with a link per file of *source*
+    (a copy of the small data files, _own_copy), adding what is missing and
+    replacing links that dangle.
+
+    Not one link for the whole directory: Proton rewrites DLLs in windows/,
+    Program Files (x86)/Steam, vrclient/ and openxr/ at every start, so a
+    linked directory let instances starting together delete each other's files
+    (FileNotFoundError, 2026-12-30) and wrote into the game's real prefix.
+    Proton removes a file before writing it again, which only removes the link.
+    *root*: the source drive_c; links within it stay relative."""
+    dest.mkdir(exist_ok=True)
+    with os.scandir(source) as entries:
+        for item in entries:
+            target = dest / item.name
+            if target.is_symlink() and not target.exists():
+                target.unlink()
+            if item.is_dir(follow_symlinks=False):
+                if not target.is_symlink() and (target.is_dir() or not target.exists()):
+                    _link_tree(Path(item.path), target, root)
+            elif (not item.is_symlink() and _own_copy(item)
+                    and (not os.path.lexists(target)
+                         or (target.is_symlink() and os.readlink(target) == item.path))):
+                target.unlink(missing_ok=True)
+                shutil.copy2(item.path, target)
+            elif not os.path.lexists(target):
+                if item.is_symlink():
+                    link = os.readlink(item.path)
+                    full = os.path.normpath(os.path.join(source, link))
+                    inside = not os.path.isabs(link) and Path(full).is_relative_to(root)
+                    target.symlink_to(link if inside else full)
+                else:
+                    target.symlink_to(item.path)
+
+
+def _stale_link(path: str, source: Path) -> bool:
+    """A smart prefix's link to make again: one that dangles, or that points
+    into this game's compatdata somewhere other than *source* (resolved), where
+    it was before the game moved. Relative links are the prefix's own."""
+    target = os.readlink(path)
+    if not os.path.isabs(target):
+        return False
+    return (not os.path.exists(path)
+            or (f'/compatdata/{source.name}/pfx/' in target
+                and not target.startswith(f'{source}/')))
+
+
+def _drop_stale_links(directory: Path, source: Path):
+    for folder, dirs, files in os.walk(directory):      # doesn't follow links
+        for name in dirs + files:
+            path = os.path.join(folder, name)
+            if os.path.islink(path) and _stale_link(path, source):
+                os.unlink(path)
+
+
+def _repair_prefix_links(source: Path, dest: Path) -> int:
+    """Bring an existing smart prefix up to date before a launch.
+
+    Directory links (prefixes made before _link_tree, or left dangling when the
+    game moved to another Steam library) become link trees, or are removed when
+    the current compatdata (*source*) has no such directory. Links that are
+    stale (_stale_link: the game moved, or a file is gone) are removed and what
+    *source* has is linked again. Real files stay. Returns how many directory
+    links were replaced or removed. Full-copy prefixes are left alone."""
     drive_c = dest / 'pfx' / 'drive_c'
-    src_drive_c = source / 'pfx' / 'drive_c'
-    fixed = 0
     if not drive_c.is_dir():
         return 0
-    for item in drive_c.iterdir():
-        if not item.is_symlink() or item.exists():
-            continue
+    marker = drive_c / _SMART_MARKER
+    old = [item for item in drive_c.iterdir()
+           if item.is_symlink() and (item.is_dir() or not item.exists())]
+    if not old and not marker.exists():
+        return 0
+    for item in old:
         item.unlink()
-        target = src_drive_c / item.name
-        if target.exists():
-            item.symlink_to(target.resolve())
-        fixed += 1
-    return fixed
+    src_drive_c = source / 'pfx' / 'drive_c'
+    if src_drive_c.is_dir():
+        src_drive_c = src_drive_c.resolve()
+        current = src_drive_c.parent.parent
+        for item in drive_c.iterdir():
+            if (item.is_dir() and not item.is_symlink()
+                    and item.name not in (_SKELETON_DIRS | _COPY_DIRS)):
+                _drop_stale_links(item, current)
+        # Other pfx/ folders are single links (_isolate_proton_prefix)
+        for item in drive_c.parent.iterdir():
+            if (item.name not in ('drive_c', 'dosdevices') and item.is_symlink()
+                    and _stale_link(str(item), current)):
+                item.unlink()
+        for item in (current / 'pfx').iterdir():
+            link = drive_c.parent / item.name
+            if item.is_dir() and item.name not in ('drive_c', 'dosdevices') \
+                    and not os.path.lexists(link):
+                link.symlink_to(item)
+        for item in src_drive_c.iterdir():
+            if item.is_dir() and item.name not in (_SKELETON_DIRS | _COPY_DIRS):
+                if not (drive_c / item.name).is_symlink():
+                    _link_tree(item, drive_c / item.name, src_drive_c)
+        marker.touch()
+    return len(old)
 
 
 def _isolate_proton_prefix(source: Path, dest: Path, copy_userdata: bool = False):
     """
     Create a smart isolated copy of a Proton Wine prefix.
 
-    Symlinks heavy read-only directories (windows/, Program Files/, etc.),
-    creates empty skeleton for user data directories (users/), and copies
+    Links every file of the heavy directories (windows/, Program Files/, etc.)
+    in real directories of its own (_link_tree), creates empty skeleton for user data directories (users/), and copies
     only small writable data (ProgramData/, registry files).
 
     If copy_userdata is True, users/ is fully copied instead of skeleton-only.
@@ -961,10 +1047,13 @@ def _isolate_proton_prefix(source: Path, dest: Path, copy_userdata: bool = False
                     # Copy small writable directories
                     shutil.copytree(item, dest_item, symlinks=True)
                 else:
-                    # Symlink everything else (windows/, Program Files/, etc.)
-                    dest_item.symlink_to(item.resolve())
+                    # Link the files of everything else (windows/, Program Files/, etc.)
+                    root = source_drive_c.resolve()
+                    _link_tree(item.resolve(), dest_item, root)
             elif item.is_file():
                 shutil.copy2(item, dest_item)
+
+        (dest_drive_c / _SMART_MARKER).touch()
 
     # Recreate dosdevices/ with updated symlinks
     source_dosdevices = source_pfx / 'dosdevices'
@@ -1731,15 +1820,16 @@ def build_environment(
             # and Proton's setup_prefix fails creating font symlinks.
             if instance_compat.exists():
                 windows_path = instance_compat / 'pfx' / 'drive_c' / 'windows'
-                has_symlinks = windows_path.is_symlink()
+                has_symlinks = (windows_path.is_symlink()
+                                or (windows_path.parent / _SMART_MARKER).exists())
                 if copy_prefix and has_symlinks:
                     print(f"[janus] Existing prefix is smart-mode but --copy-prefix requested; rebuilding...", flush=True)
                     shutil.rmtree(instance_compat)
                 elif has_symlinks or (instance_compat / 'pfx' / 'drive_c').is_dir():
                     n = _repair_prefix_links(game.compat_data_path, instance_compat)
                     if n:
-                        print(f"[janus] Wine prefix of {profile.name}: re-linked {n} item(s) "
-                              f"to {game.compat_data_path} (the game moved to another library)", flush=True)
+                        print(f"[janus] Wine prefix of {profile.name}: re-linked {n} "
+                              f"folder(s) to {game.compat_data_path}", flush=True)
 
             if not instance_compat.exists():
                 if copy_prefix:

@@ -2444,6 +2444,12 @@ static InputDeviceAction check_allowlisted_input(const char* pathname) {
     return INPUT_PASS_THROUGH;
 }
 
+static InputDeviceAction classify_hidraw_device(const char* pathname);
+
+// Every open() runs this, including those of a game's crash handler on its
+// small signal stack: keep its own frame tiny. The buffers are in
+// classify_hidraw_device, which only hidraw paths reach (a crash handler's
+// open64 overflowed here and hid the game's own fault, 2026-12-30).
 static InputDeviceAction check_hidraw_device(const char* pathname) {
     if (!pathname || strncmp(pathname, "/dev/hidraw", 11) != 0) {
         return INPUT_PASS_THROUGH;
@@ -2452,7 +2458,10 @@ static InputDeviceAction check_hidraw_device(const char* pathname) {
         LOG("hidraw: %s -> BLOCKED (Janus input mode)", pathname);
         return INPUT_BLOCK;
     }
+    return classify_hidraw_device(pathname);
+}
 
+static __attribute__((noinline)) InputDeviceAction classify_hidraw_device(const char* pathname) {
     ensure_init();
     refresh_kernel_state_if_needed();
 

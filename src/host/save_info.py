@@ -21,7 +21,7 @@ import scripting
 _SKIP_TOP = {'tmp'}
 
 
-def dir_stats(path: Path) -> Optional[Tuple[int, float]]:
+def dir_stats(path: Path, cancelled=lambda: False) -> Optional[Tuple[int, float]]:
     """(bytes, newest mtime) of everything under *path*, symlinks not
     followed (an isolated Wine prefix links to the shared one). None when
     *path* doesn't exist."""
@@ -31,7 +31,7 @@ def dir_stats(path: Path) -> Optional[Tuple[int, float]]:
         return None
     total, newest = 0, 0.0
     stack = [(str(path), True)]
-    while stack:
+    while stack and not cancelled():
         d, is_top = stack.pop()
         try:
             it = os.scandir(d)
@@ -128,10 +128,11 @@ def _ctx(script, key, prof, own, tag, stats, text) -> Dict:
 
 def profile_texts(key, handler_path: Optional[Path], option_values: Dict,
                   profs: Iterable, tag_of: Callable, own: Optional[Dict] = None,
-                  ) -> Dict[str, str]:
+                  cancelled: Callable = lambda: False) -> Dict[str, str]:
     """{profile id: line} for every profile in *profs*. *tag_of(prof)* is
     saves_tag for the session's settings. Loads its own copy of the handler
-    (so this can run on a worker thread next to a session's script)."""
+    (so this can run on a worker thread next to a session's script). Once
+    *cancelled()* is true it stops early; the result is then incomplete."""
     script = None
     if handler_path is not None:
         try:
@@ -139,12 +140,16 @@ def profile_texts(key, handler_path: Optional[Path], option_values: Dict,
                                              option_values=option_values)
             if not script.has_hook('profileInfo'):
                 script = None
+            else:
+                script.cancelled = cancelled
         except scripting.HandlerError:
             script = None
     out = {}
     for prof in profs:
+        if cancelled():
+            break
         tag = tag_of(prof)
-        stats = dir_stats(prof.data_dir(key))
+        stats = dir_stats(prof.data_dir(key), cancelled)
         text = default_text(tag, stats)
         if script is not None:
             text = _handler_text(script, key, prof, own, tag, stats, text)

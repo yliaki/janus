@@ -323,7 +323,8 @@ JSON:
 - `Janus.jsonSet(p, "dotted.key.path", value)` — creates intermediate objects
 
 Filesystem:
-- `Janus.exists(p)`, `Janus.glob(pattern)` (recursive `**` supported), `Janus.mkdir(p)`
+- `Janus.exists(p)`, `Janus.glob(pattern)` (recursive `**` supported; it skips links back to a
+  folder it is inside, such as a prefix's `z:` to `/`, and Wine drive letters), `Janus.mkdir(p)`
 - `Janus.appInstallDir(appid)` — install dir of another Steam app (a dedicated
   server, the base game of a mod…) in **any** Steam library, or `null` if it isn't
   installed. Don't derive it from `ctx.installDir`: Steam may put it in another library.

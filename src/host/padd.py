@@ -347,7 +347,8 @@ def hidraw_of(node: str) -> str:
     return ''
 
 
-def pick_player(players: List[dict], ident: dict) -> Optional[dict]:
+def pick_player(players: List[dict], ident: dict,
+                exists=os.path.exists) -> Optional[dict]:
     """Which free player a newly seen pad belongs to (None: nobody's).
 
     At session start a player takes exactly the pad it was given (its event
@@ -377,8 +378,16 @@ def pick_player(players: List[dict], ident: dict) -> Optional[dict]:
                 return p
     if ident['phys']:
         for p in free:
-            if p['phys'] and p['phys'] == ident['phys']:
-                return p
+            if not p['phys'] or p['phys'] != ident['phys']:
+                continue
+            # A shared phys doesn't make it the same pad: every Bluetooth pad
+            # has the adapter's (their MACs differ), and virtual pads may
+            # share one. While a player's own node is there, only it is theirs.
+            if p['uniq'] and ident['uniq'] and p['uniq'] != ident['uniq']:
+                continue
+            if not p.get('seen') and exists(p['node']):
+                continue
+            return p
     if not ident['uniq']:
         for p in free:
             if p.get('seen') and not p['uniq']:

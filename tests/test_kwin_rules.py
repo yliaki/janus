@@ -36,7 +36,8 @@ check('rules=janus-p1,janus-p2,abc123' in text and 'count=3' in text,
       'Janus tiles listed first, the user\'s rule kept')
 check('[abc123]' in text and 'wmclass=firefox' in text, 'the user\'s rule group kept as it was')
 check('janus-p9' not in text, 'a Janus tile left over from an earlier session is dropped')
-check(text.count('sizerule=4') == 3 and 'size=1920,540' in text, 'tiles get a forced size')
+check(text.count('sizerule=2') == 2 and text.count('sizerule=4') == 1 and 'size=1920,540' in text,
+      'tiles get a forced size (2 = Force), the user\'s own rule untouched')
 check('size=' not in ws._rules_text([ws.Tile('janus-p1', 0, 0)]), 'no size rule without a size')
 rest = ws.strip_janus_rules(text)
 check(rest is not None and 'janus-p' not in rest and 'rules=abc123' in rest and 'count=1' in rest,

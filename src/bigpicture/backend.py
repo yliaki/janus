@@ -488,6 +488,7 @@ class Backend(QObject):
         # Each profile's save line (save_info.py), computed off the UI thread.
         self._profile_info: dict = {}
         self._info_gen = 0
+        self._info_cancel = threading.Event()
         self._infoReady.connect(self._on_info_ready)
         self._actionFinished.connect(self._on_action_finished)
         self._firstRunDone.connect(self._on_first_run_done)
@@ -878,10 +879,11 @@ class Backend(QObject):
     def refreshProfileInfo(self):
         """Recompute every profile's save line ("1.4 GB · played 3 days
         ago", or the handler's Game.profileInfo) on a worker thread; the
-        profiles list updates when it's done."""
+        profiles list updates when it's done. Replaces a search still running."""
+        self._cancel_profile_info()
         if self._appid is None:
             return
-        self._info_gen += 1
+        cancel = self._info_cancel = threading.Event()
         gen, key, path = self._info_gen, self._appid, self._handler_path
         opts = dict(self._option_values)
         own, tag_of = self._owner, self._saves_tag
@@ -889,12 +891,19 @@ class Backend(QObject):
 
         def work():
             try:
-                texts = save_info.profile_texts(key, path, opts, profs, tag_of, own)
+                texts = save_info.profile_texts(key, path, opts, profs, tag_of, own,
+                                                cancel.is_set)
             except Exception as e:  # noqa: BLE001 — decoration only
                 print(f'[bigpicture] profile info failed: {e}', flush=True)
                 texts = {}
             self._infoReady.emit(gen, texts)
         threading.Thread(target=work, daemon=True, name='profile-info').start()
+
+    def _cancel_profile_info(self):
+        """Stop the running save-line search and drop its result: it must not
+        go on using the disk and CPU under a game."""
+        self._info_cancel.set()
+        self._info_gen += 1
 
     def _on_info_ready(self, gen, texts):
         if gen == self._info_gen:
@@ -1754,6 +1763,7 @@ class Backend(QObject):
             self._rows = [{**self._rows[0], 'shared': True,
                            'label': '\n'.join(r['label'] for r in self._rows)}]
         self.statusChanged.emit()
+        self._cancel_profile_info()
         self._running = True
         self.runningChanged.emit()
         try:
@@ -2128,6 +2138,7 @@ class Backend(QObject):
 
     @Slot()
     def shutdown(self):
+        self._cancel_profile_info()
         if self._message is not None:
             self._close_message(accept=False)
         if self._launcher.is_running():

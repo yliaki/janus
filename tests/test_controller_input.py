@@ -353,6 +353,21 @@ check(padd.pick_player(ps, ident('/dev/input/event42', '5c:e9:1e:00:00:01', vid=
       'Bluetooth (adapter phys): another model never matches by phys (only as the '
       'longest-missing player\'s new pad)')
 
+ps = players()
+for p_ in ps:
+    p_.update(phys='5c:e9:1e:00:00:01')
+check(padd.pick_player(ps, ident('/dev/input/event50', '5c:e9:1e:00:00:01'),
+                       exists=lambda node: True) is None,
+      'start: a pad sharing the phys (Bluetooth, virtual) takes no seat while the given node is there')
+check(padd.pick_player(ps, ident('/dev/input/event50', '5c:e9:1e:00:00:01'),
+                       exists=lambda node: False)['player'] == 1,
+      'start: the given node gone (re-enumerated): matched by phys')
+ps[0].update(uniq='aa:bb', seen=True)
+ps[1].update(uniq='cc:dd', seen=True, attached='/dev/input/event11')
+check(padd.pick_player(ps, ident('/dev/input/event51', '5c:e9:1e:00:00:01', uniq='ee:ff'),
+                       exists=lambda node: False)['player'] == 1,
+      'another MAC on the adapter: only as the missing player\'s new pad, not by phys')
+
 # --- Big Picture: is a (re)appearing pad the one a player joined with? ----------
 
 sys.path.insert(0, str(REPO / 'src'))
