@@ -238,6 +238,24 @@ def main():
     # The hub's list is cached; offline, the catalog falls back to it.
     hub.list_games()
     check(len(hub.cached_games()) == len(GAMES), 'whole list cached')
+    # suggestions: library games with no handler, each offered once
+    import steam
+    steam.library_appids = lambda *a: {100, 200, 300}
+    steam.get_installed_games = lambda *a: [{'appid': 200}]
+    for k in list(hub.installed()):
+        hub.uninstall(k)
+    hub._offered_path().unlink(missing_ok=True)
+    listed = hub.list_games()
+    ids = lambda: [g['id'] for g in hub.suggestions(listed)]
+    check(ids() == [2, 1, 3], 'suggests library games, installed first')
+    hub.mark_offered([200, 100])
+    check(ids() == [3], 'offered games are not suggested again')
+    hub.install(3 - 2)
+    hub._offered_path().unlink()
+    check(ids() == [2, 3], 'a game with a handler is not suggested')
+    hub.uninstall(100)
+    check(ids() == [2, 3], 'a removed handler is not suggested')
+
     srv.shutdown()
     srv.server_close()
     rows = hub.catalog('', 'popular', offline_ok=True)

@@ -26,6 +26,7 @@ import threading
 from PySide6.QtCore import QObject, Property, Signal, Slot
 
 import hub
+import scripting
 
 SORTS = list(hub.ORDERINGS)          # popular first: the default
 
@@ -81,12 +82,11 @@ def _list_rows(query: str, ordering: str) -> list[dict]:
             for r in hub.catalog(query, ordering, offline_ok=True)]
 
 
-def _hub_state(games=None) -> tuple[list, list]:
+def _hub_state(games) -> tuple[list, list]:
     """(keys of every game the hub has a handler for, keys of the games
-    whose installed hub handler has a newer version): one list call, or
-    from *games* (e.g. the cached list)."""
+    whose installed hub handler has a newer version), from the hub's list
+    *games*."""
     local = hub.installed()
-    games = hub.list_games() if games is None else games
     return ([k for k in map(hub.game_key, games) if k],
             [hub.game_key(g) for g in games if hub.status(g, local) == 'update'])
 
@@ -102,6 +102,7 @@ class HubBrowser(QObject):
         self._sort = SORTS[0]
         self._mine = False           # only games in the Steam library / from the hub
         self._updates: list = []     # keys with a handler update on the hub
+        self._suggested: list = []   # hub games to offer (hub.suggestions)
         self._available: list = []   # keys of every game with a handler on the hub
         self._counts = {'installed': 0, 'owned': 0}   # handlers to get, per scope
         self._where: dict = {}       # hub id -> hub.catalog's `where`, last seen
@@ -257,9 +258,10 @@ class HubBrowser(QObject):
 
     @Slot()
     def checkUpdates(self):
-        """Ask the hub, on a thread, which games it has handlers for and
-        which installed handlers have newer versions; quietly does nothing
-        when the hub can't be reached. The cached list answers at once."""
+        """Ask the hub, on a thread, which games it has handlers for, which
+        installed handlers have newer versions and which handlers to suggest;
+        quietly does nothing when the hub can't be reached. The cached list
+        answers the first two at once."""
         cached = hub.cached_games()
         if cached:
             self._available, self._updates = _hub_state(cached)
@@ -267,13 +269,16 @@ class HubBrowser(QObject):
 
         def worker():
             try:
-                available, updates = _hub_state()
+                games = hub.list_games()
+                available, updates = _hub_state(games)
+                suggested = hub.suggestions(games)
             except hub.HubError as e:
                 print(f'[bigpicture] hub check: {e}', flush=True)
                 return
 
             def finish():
                 self._available, self._updates = available, updates
+                self._suggested = suggested
                 self.changed.emit()
             self._done.emit(finish)
         threading.Thread(target=worker, name='janus-hub-updates', daemon=True).start()
@@ -289,6 +294,44 @@ class HubBrowser(QObject):
     @Property(int, notify=changed)
     def updateCount(self):
         return len(self._updates)
+
+    # --- suggested at startup (hub.suggestions) ----------------------------
+
+    @Property(int, notify=changed)
+    def suggestedCount(self):
+        return len(self._suggested)
+
+    @Slot()
+    def dismissSuggested(self):
+        """Don't offer these: the Handlers menu is already showing."""
+        hub.mark_offered([hub.game_key(g) for g in self._suggested])
+        self._suggested = []
+        self.changed.emit()
+
+    @Slot()
+    def askSuggested(self):
+        """Offer them in the batch popup, once."""
+        if self._busy or not self._suggested:
+            return
+        games, self._suggested = self._suggested, []
+        # Some may have been got from the Handlers menu since the check.
+        games = [g for g in games if scripting.find_handler(hub.game_key(g)) is None]
+        if not games:
+            self.changed.emit()
+            return
+
+        sort = self._sort
+
+        def work():
+            # The list says which games are installed (the popup's groups).
+            return _list_rows('', sort), [hub.game_detail(g['id']) for g in games]
+
+        def then(res):
+            every, details = res
+            self._set_totals(every)
+            hub.mark_offered([hub.game_key(d) for d in details])
+            self._ask_batch(details, 'New handlers for your games')
+        self._run('Looking at new handlers…', work, then)
 
     # --- asking first: one game (details) or several (batch) ---------------
 

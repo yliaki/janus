@@ -139,7 +139,8 @@ saves, how to fit its resolution to the window, and so on. For a game outside
 Steam, the handler also downloads and sets up the game (Minecraft's sets up
 Prism Launcher with a controller mod). Handlers come from the **handler hub**
 at <https://janus-split-screen.org> (Big Picture: **Y**; desktop GUI: "Get
-handlers…"; `janus-cli hub`), which also tells you when a handler has an
+handlers…"; `janus-cli hub`). At startup Janus offers new handlers for games
+you own (each one once), and tells you when a handler has an
 update.
 
 <p align="center">

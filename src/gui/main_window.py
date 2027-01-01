@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
     QGroupBox, QMessageBox, QDialog, QTextEdit, QDialogButtonBox,
-    QProgressDialog, QLabel,
+    QProgressDialog, QLabel, QApplication,
 )
 
 from .models.config import (
@@ -42,6 +42,7 @@ class MainWindow(QMainWindow):
     _actionFinished = Signal(str, str, object)    # level, text, then()
     _setupMessage = Signal(str, str, object)      # level, text, done()
     _hubUpdates = Signal(object)                  # {game key: latest hub version}
+    _hubSuggestions = Signal(object)              # [hub game], see hub.suggestions
     _janusUpdateFound = Signal(str)               # update_check: a newer Janus, '' = none
 
     def __init__(self):
@@ -150,9 +151,11 @@ class MainWindow(QMainWindow):
         self._process_bar.removeRequested.connect(self._launcher.stop_instance)
         self._join_input = None     # GamepadInput watching for a held Start
         self._global_settings.actionRequested.connect(lambda key: self._run_action(key))
-        # Handler hub: browse/install, and a startup check for newer handlers.
+        # Handler hub: browse/install, and a startup check for newer handlers
+        # and handlers for your games.
         self._hub_updates: dict = {}
         self._hubUpdates.connect(self._on_hub_updates)
+        self._hubSuggestions.connect(self._on_hub_suggestions)
         self._game_selector.hubRequested.connect(lambda: self._open_hub())
         self._global_settings.hubRequested.connect(
             lambda: self._open_hub(str(self._appid) if self._appid is not None else ''))
@@ -241,8 +244,9 @@ class MainWindow(QMainWindow):
 
     def _check_hub_updates(self):
         """Ask the hub, on a thread, for newer versions of the handlers it
-        installed; quietly nothing when it can't be reached. The cached list
-        (hub.cached_games) answers at once."""
+        installed and for handlers to suggest; quietly nothing when it can't
+        be reached. The cached list (hub.cached_games) answers the updates at
+        once."""
         import hub
 
         def updates(games):
@@ -254,13 +258,12 @@ class MainWindow(QMainWindow):
 
         def work():
             try:
-                if not hub.installed():
-                    return
-                found = updates(hub.list_games())
+                games = hub.list_games()
             except hub.HubError as e:
                 print(f"[gui] hub update check: {e}", flush=True)
                 return
-            self._hubUpdates.emit(found)
+            self._hubUpdates.emit(updates(games))
+            self._hubSuggestions.emit(hub.suggestions(games))
         threading.Thread(target=work, name='janus-hub-updates', daemon=True).start()
 
     def _on_hub_updates(self, found):
@@ -269,9 +272,34 @@ class MainWindow(QMainWindow):
         if self._appid is not None:
             self._global_settings.set_hub_update(found.get(self._appid))
 
-    def _open_hub(self, search: str = ''):
+    def _on_hub_suggestions(self, games):
+        # Not over another dialog: they stay unoffered for the next start.
+        if not games or QApplication.activeModalWidget() is not None:
+            return
+        import hub
+        hub.mark_offered([hub.game_key(g) for g in games])
+        names = '\n'.join(f"• {g['name']}" for g in games[:10])
+        if len(games) > 10:
+            names += f"\n…and {len(games) - 10} more"
+        box = QMessageBox(QMessageBox.Information, "Handlers for your games",
+                          "The handler hub has "
+                          + ("a handler" if len(games) == 1 else "handlers")
+                          + f" for {'a game' if len(games) == 1 else 'games'} you own:"
+                          + f"\n\n{names}", parent=self)
+        box.setTextFormat(Qt.PlainText)
+        get = box.addButton("Get…", QMessageBox.AcceptRole)
+        box.addButton("Not now", QMessageBox.RejectRole)
+        box.setDefaultButton(get)
+
+        def done(_):
+            if box.clickedButton() is get:
+                self._open_hub(offer={g['id'] for g in games})
+        box.finished.connect(done)
+        box.open()
+
+    def _open_hub(self, search: str = '', offer=()):
         from .widgets.hub_dialog import HubDialog
-        dlg = HubDialog(self, search=search)
+        dlg = HubDialog(self, search=search, offer=offer)
         changed = []
         dlg.handlersChanged.connect(lambda: changed.append(True))
         dlg.exec()

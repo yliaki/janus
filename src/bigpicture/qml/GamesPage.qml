@@ -349,6 +349,19 @@ Item {
         font.pixelSize: Theme.px(19)
     }
 
+    // Handlers for your games that weren't offered yet: ask once nothing else
+    // is open. With no handler at all, the Handlers menu opens by itself.
+    Timer {
+        interval: 500
+        repeat: true
+        running: root.visible && backend.hub.suggestedCount > 0
+        onTriggered: {
+            if (backend.games.handlerCount === 0) backend.hub.dismissSuggested()
+            else if (!hubLayer.active && !settings.visible && !root.confirmQuit)
+                backend.hub.askSuggested()
+        }
+    }
+
     HubLayer {
         id: hubLayer
         anchors.fill: parent

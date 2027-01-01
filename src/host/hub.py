@@ -316,6 +316,47 @@ def catalog(search: str = '', ordering: str = 'popular',
     return rows
 
 
+# --- handlers to suggest at startup -----------------------------------------
+# A handler the hub has for a game of yours is offered once: the keys already
+# offered are kept, so "no" is remembered and only new ones come up.
+
+def _offered_path() -> Path:
+    return Path.home() / '.config' / 'janus' / 'hub-offered.json'
+
+
+def offered() -> set:
+    try:
+        return {_key(k) for k in json.loads(_offered_path().read_text())}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def mark_offered(keys):
+    p = _offered_path()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix('.tmp')
+        tmp.write_text(json.dumps(sorted(map(str, offered() | set(keys)))))
+        tmp.replace(p)
+    except OSError:
+        pass
+
+
+def suggestions(games: List[dict]) -> List[dict]:
+    """Of the hub's *games* (list_games), those to suggest: a Steam game in
+    your library with no handler here, whose latest handler this Janus can
+    run, not offered before. Installed games first, then by name."""
+    import steam
+    try:
+        inst = {g['appid'] for g in steam.get_installed_games()}
+    except FileNotFoundError:
+        inst = set()
+    mine = (steam.library_appids() | inst) - offered() - set(installed())
+    found = [g for g in games if game_key(g) in mine and runnable(g)
+             and scripting.find_handler(game_key(g)) is None]
+    return sorted(found, key=lambda g: (game_key(g) not in inst, g.get('name', '').lower()))
+
+
 # --- installed state -------------------------------------------------------
 
 def _key(text):
@@ -513,4 +554,5 @@ def uninstall(key) -> bool:
         elif p.exists():
             p.unlink()
     _save_manifest(local)
+    mark_offered([_key(key)])       # removed on purpose: don't suggest it again
     return True

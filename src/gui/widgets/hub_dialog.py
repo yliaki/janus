@@ -54,13 +54,14 @@ class HubDialog(QDialog):
     handlersChanged = Signal()      # something was installed
     _done = Signal(object)          # worker -> GUI thread: a callable to run
 
-    def __init__(self, parent=None, search: str = ''):
+    def __init__(self, parent=None, search: str = '', offer=()):
         super().__init__(parent)
         self.setWindowTitle("Get handlers — Janus handler hub")
         self.resize(820, 560)
         self._rows: list[dict] = []
         self._busy = False
         self._again = False
+        self._offer = set(offer)    # hub ids to ask about once listed
         self._notice = ''           # last install's result, shown when idle
         self._done.connect(lambda fn: fn())
 
@@ -182,6 +183,9 @@ class HubDialog(QDialog):
                                 + (time.strftime(' from %d %b', time.localtime(t)) if t else '')
                                 + ". Installing needs the hub.")
             self._fill()
+            if self._offer:
+                ids, self._offer = self._offer, set()
+                self._ask([r for r in self._every if r['id'] in ids])
         self._run("Loading…", work, then)
 
     def _fill(self):
